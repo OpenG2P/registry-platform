@@ -419,14 +419,19 @@ global:
 
   # Registry Connector (optional subchart; see registryConnector.enabled).
   # Passed via Helm global merge — do not nest a second global under registryConnector.
-  # Override connectorHostname / partnerApiService per install (partner service is
-  # typically <release>-partner-api).
-  connectorHostname: connector.qa.openg2p.org
+  # connectorHostname and partnerApiService are templates (the connector chart
+  # expands them): <release>-connector.<domain>, beside the registry's API
+  # hostnames (<release>-partner-api.<domain>), and this release's partner API
+  # Service.
+  connectorHostname: '{{ regexReplaceAll "^([^.]+)" (tpl .Values.global.registryHostname $) "${1}-connector" }}'
   postgresqlPort: 5432
   redisHost: commons-redis-master
   redisPort: 6379
+  # The connector's Celery broker. Its queue names are fixed, so two connectors
+  # sharing one Redis must use different DB numbers (each registry chart sets
+  # its own). The registry's own Celery uses DB 0.
   redisDb: 1
-  partnerApiService: registry-partner-api
+  partnerApiService: '{{ .Release.Name }}-partner-api'
 
 # Logging is handled cluster-wide by OpenTelemetry + Grafana Loki (deployed by
 # the platform's infra automation). The OTel agent DaemonSet tails every pod's
@@ -2832,8 +2837,17 @@ dashboards:
 # Hostname, DB/Redis hosts and partner API service live under global: above.
 registryConnector:
   enabled: false
+  # The subchart is aliased registryConnector, and its resource names default to
+  # the chart name: without this they would be <release>-registryConnector-*,
+  # which Kubernetes rejects (upper case). Gives <release>-connector-api etc.
+  nameOverride: connector
+  postgresCheckerInit:
+    image: jbergknoff/postgresql-client:latest
   postgres-init:
     enabled: true
+    # The registry's own postgres-init is <release>-postgres-init: the
+    # connector's must not take the same names (ServiceAccount, Job, ...).
+    nameOverride: connector-postgres-init
     postgresql:
       host: commons-postgresql
       port: 5432

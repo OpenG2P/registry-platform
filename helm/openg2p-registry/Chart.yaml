@@ -65,7 +65,9 @@ dependencies:
     repository: https://openg2p.github.io/openg2p-helm
     condition: keycloak-init.enabled
   - name: registry-connector
-    version: 1.0.0
+    # develop line: 1.0.0 renders its init containers without an image, and
+    # develop.12 expands the connector's hostname and partner API service.
+    version: 0.0.0-develop.12
     repository: https://openg2p.github.io/openg2p-helm
     condition: registryConnector.enabled
     alias: registryConnector
