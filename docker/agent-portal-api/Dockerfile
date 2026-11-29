@@ -21,6 +21,10 @@ ARG FASTAPI_COMMON_REF=develop
 # disabled)"), so a build pointed there silently pins iam-core to that day
 # and every later IAM change is missing from this image -- with no error.
 ARG IAM_CORE_REF=develop
+# Registry core imports the notification connector (openg2p_notification),
+# so every image that installs core installs it too.
+ARG NOTIFICATION_REPO=openg2p/notifications
+ARG NOTIFICATION_REF=develop
 
 # cairo + its stack are needed at RUNTIME (not just to build): the printable
 # credential is rendered by cairosvg from the manifestation's SVG card design.
@@ -38,6 +42,7 @@ COPY reference-extension /app/reference-extension
 RUN pip install --no-cache-dir \
       "git+https://github.com/openg2p/openg2p-fastapi-common@${FASTAPI_COMMON_REF}#subdirectory=openg2p-fastapi-common" \
       "git+https://github.com/openg2p/iam.git@${IAM_CORE_REF}#subdirectory=iam-core" \
+      "git+https://github.com/${NOTIFICATION_REPO}@${NOTIFICATION_REF}#subdirectory=connector" \
       /app/core/openg2p-registry-core \
       /app/apis/openg2p-registry-agent-portal-api \
       /app/reference-extension \
