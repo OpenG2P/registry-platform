@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Roboto } from "next/font/google";
+import localFont from "next/font/local";
 
 import { AuthProvider } from "@/context/Authcontext";
 
@@ -14,12 +14,17 @@ import "./globals.css";
 // Branding does list Roboto Slab as a second face, but staff uses only Roboto
 // and a slab serif for headings reads as a different product next to it.
 //
-// next/font fetches at BUILD time and self-hosts the result, so the running pod
-// never needs to reach fonts.google.com.
-const roboto = Roboto({
-    weight: ["300", "400", "500", "700"],
-    style: ["normal"],
-    subsets: ["latin"],
+// next/font self-hosts the font, so the running pod never needs to reach
+// fonts.google.com. The files come from the @fontsource/roboto npm package, not
+// next/font/google, which fetches fonts.google.com during every build: a bad
+// answer from it fails the build.
+const roboto = localFont({
+    src: [
+        { path: '../../node_modules/@fontsource/roboto/files/roboto-latin-300-normal.woff2', weight: '300', style: 'normal' },
+        { path: '../../node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff2', weight: '400', style: 'normal' },
+        { path: '../../node_modules/@fontsource/roboto/files/roboto-latin-500-normal.woff2', weight: '500', style: 'normal' },
+        { path: '../../node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff2', weight: '700', style: 'normal' },
+    ],
     display: "swap",
     variable: "--font-roboto",
 });

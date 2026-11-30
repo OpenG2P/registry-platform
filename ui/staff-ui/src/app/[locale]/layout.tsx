@@ -8,15 +8,21 @@ import { Header } from "@/components/layout";
 import { RuntimeConfigProvider } from "@/context/RuntimeConfigContext";
 import { RegisterProvider } from "@/context/RegisterContext";
 import { ToastContainer } from "react-toastify";
-import { Roboto } from 'next/font/google'
+import localFont from 'next/font/local'
 import { clientSafeConfig } from '@/app/api/_lib/client-safe-config';
 import { getOrigin } from "@/app/api/_lib/get-origin";
 
 
-const roboto = Roboto({
-    weight: ['300', '400', '500', '700'],
-    style: ['normal'],
-    subsets: ['latin'],
+// Roboto from the @fontsource/roboto npm package, self-hosted by next/font as
+// before. Not next/font/google: that fetches fonts.google.com during every
+// build, and a bad answer from it fails the build (seen in a registry's CI).
+const roboto = localFont({
+    src: [
+        { path: '../../../node_modules/@fontsource/roboto/files/roboto-latin-300-normal.woff2', weight: '300', style: 'normal' },
+        { path: '../../../node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff2', weight: '400', style: 'normal' },
+        { path: '../../../node_modules/@fontsource/roboto/files/roboto-latin-500-normal.woff2', weight: '500', style: 'normal' },
+        { path: '../../../node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff2', weight: '700', style: 'normal' },
+    ],
     display: 'swap',
 })
 

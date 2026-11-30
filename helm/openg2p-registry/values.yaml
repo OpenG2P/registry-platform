@@ -425,11 +425,12 @@ global:
   # Service.
   connectorHostname: '{{ regexReplaceAll "^([^.]+)" (tpl .Values.global.registryHostname $) "${1}-connector" }}'
   postgresqlPort: 5432
-  redisHost: commons-redis-master
+  # The connector's Celery broker: this registry's own Redis (redisInstallationName,
+  # <release>-redis-master; the connector chart expands the template), DB 1. The
+  # registry's own Celery uses DB 0 of it. Each registry has its own Redis, so
+  # connectors of different registries never share a queue.
+  redisHost: '{{ tpl .Values.global.redisInstallationName $ }}'
   redisPort: 6379
-  # The connector's Celery broker. Its queue names are fixed, so two connectors
-  # sharing one Redis must use different DB numbers (each registry chart sets
-  # its own). The registry's own Celery uses DB 0.
   redisDb: 1
   partnerApiService: '{{ .Release.Name }}-partner-api'
 
