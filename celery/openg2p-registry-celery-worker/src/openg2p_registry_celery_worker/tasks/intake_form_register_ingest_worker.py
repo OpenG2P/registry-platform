@@ -131,10 +131,11 @@ async def _process_submission_async(submission_id: str) -> None:
                     if history_class is None:
                         continue
                     for register_row in rows_by_register.get(mapping.section_register_id, []):
-                        row_subject_id = subject_internal_record_id or (
-                            register_row.internal_record_id
-                            if mapping.section_register_id == submission.register_id
-                            else None
+                        row_subject_id = map_service.history_subject_id(
+                            ui_register_id=mapping.ui_register_id,
+                            submission_register_id=submission.register_id,
+                            submission_subject_id=subject_internal_record_id,
+                            register_row=register_row,
                         )
                         await _insert_history_row(
                             submission,
