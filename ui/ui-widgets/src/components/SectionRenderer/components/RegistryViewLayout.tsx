@@ -41,7 +41,7 @@ export const RegistryViewLayout = ({
 
   return (
     <>
-      {sectionTitle && (
+      {(sectionTitle || (mode === 'CRView' && changeRequestType && showChangeRequestLabel)) && (
         <div
           style={{
             marginTop: '35px',
@@ -52,9 +52,12 @@ export const RegistryViewLayout = ({
             flexWrap: 'wrap',
           }}
         >
-          <h2 className="text-xl font-semibold" style={{ margin: 0 }}>
-            {tSchema(t, sectionTitle)}
-          </h2>
+          {sectionTitle && (
+            <h2 className="text-xl font-semibold" style={{ margin: 0 }}>
+              {tSchema(t, sectionTitle)}
+            </h2>
+          )}
+          
           {mode === 'CRView' && changeRequestType && showChangeRequestLabel && (
             <span
               style={{
