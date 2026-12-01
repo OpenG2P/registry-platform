@@ -26,8 +26,12 @@ from openg2p_registry_core.models import (
 from openg2p_registry_core.services.g2p_intake_form_link_service import (
     G2PIntakeFormLinkService,
 )
+from openg2p_registry_core.services.g2p_intake_own_register_history import (
+    list_own_register_history_sections,
+)
 from openg2p_registry_core.services.g2p_intake_register_section_map_service import (
     G2PIntakeRegisterSectionMapService,
+    IntakeRegisterSectionMapping,
 )
 from openg2p_registry_core.services.g2p_outgest_fanout_service import fanout_outgest_rows
 from openg2p_registry_core.services.g2p_register_hierarchical_service import (
@@ -140,6 +144,40 @@ async def _process_submission_async(submission_id: str) -> None:
                         await _insert_history_row(
                             submission,
                             mapping,
+                            register_row,
+                            history_class,
+                            session,
+                            subject_internal_record_id=row_subject_id,
+                        )
+                supplemental_sections = await list_own_register_history_sections(
+                    session,
+                    set(rows_by_register),
+                    {mapping.register_section_id for mapping in mappings},
+                )
+                for section, tab_id, ui_register_id in supplemental_sections:
+                    history_class = history_class_by_register.get(section.section_register_id)
+                    if history_class is None:
+                        continue
+                    supplemental_mapping = IntakeRegisterSectionMapping(
+                        intake_section_id=section.section_id,
+                        intake_section=section,
+                        register_tab_id=tab_id,
+                        register_section_id=section.section_id,
+                        register_section=section,
+                        section_register_id=section.section_register_id,
+                        needs_transform=False,
+                        ui_register_id=ui_register_id,
+                    )
+                    for register_row in rows_by_register.get(section.section_register_id, []):
+                        row_subject_id = map_service.history_subject_id(
+                            ui_register_id=ui_register_id,
+                            submission_register_id=submission.register_id,
+                            submission_subject_id=subject_internal_record_id,
+                            register_row=register_row,
+                        )
+                        await _insert_history_row(
+                            submission,
+                            supplemental_mapping,
                             register_row,
                             history_class,
                             session,
