@@ -301,6 +301,27 @@ def test_at_version_omits_blank_delete_row(history_service_cls):
     assert records[0]["land_size"] == 4
 
 
+def test_version_record_exposes_header_audit_fields(history_service_cls):
+    service = _service(history_service_cls)
+    row = HistoryRow(
+        history_record_id="h-1",
+        internal_record_id="farmer-1",
+        record_status="ACTIVE",
+        land_size=1,
+        created_by="Admin User",
+        created_at="2026-12-01T06:18:34",
+        approved_by="Nina Patel",
+        approved_at="2026-12-01T06:29:41",
+    )
+
+    record = service._serialize_history_row(row)
+
+    assert record["created_by"] == "Admin User"
+    assert record["created_at"] == "2026-12-01T06:18:34"
+    assert record["last_approved_by"] == "Nina Patel"
+    assert record["last_approved_at"] == "2026-12-01T06:29:41"
+
+
 def test_before_approval_skips_blank_delete_row(history_service_cls):
     service = _service(history_service_cls)
     blank = HistoryRow(
