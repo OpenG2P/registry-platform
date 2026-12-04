@@ -1,11 +1,30 @@
 from datetime import timedelta
 from typing import BinaryIO, Optional
+from urllib.parse import urlparse
 
 from minio import Minio
 from minio.error import S3Error
 
 from ...models.enum import DocumentBucket
 from .document_handlers import DocumentHandler
+
+
+def _normalize_minio_endpoint(endpoint: str) -> tuple[str, bool | None]:
+    """Return host[:port] for the MinIO SDK.
+
+    The SDK rejects schemes and paths (``ValueError: path in endpoint is not
+    allowed``). If a full URL is passed, strip scheme/path and optionally
+    infer TLS from ``https://``.
+    """
+    text = (endpoint or "").strip()
+    if not text:
+        return text, None
+    if "://" not in text:
+        return text.rstrip("/"), None
+    parsed = urlparse(text)
+    host = parsed.netloc or parsed.path.split("/", 1)[0]
+    inferred_secure = parsed.scheme.lower() == "https" if parsed.scheme else None
+    return host, inferred_secure
 
 
 class MinioClient(DocumentHandler):
@@ -21,17 +40,19 @@ class MinioClient(DocumentHandler):
         read_secret_key: Optional[str] = None,
     ):
         super().__init__()
+        host, inferred_secure = _normalize_minio_endpoint(endpoint)
+        use_secure = inferred_secure if inferred_secure is not None else secure
         self.client = Minio(
-            endpoint=endpoint,
+            endpoint=host,
             access_key=access_key,
             secret_key=secret_key,
-            secure=secure,
+            secure=use_secure,
         )
         self.readonly_client = Minio(
-            endpoint=endpoint,
+            endpoint=host,
             access_key=read_access_key or access_key,
             secret_key=read_secret_key or secret_key,
-            secure=secure,
+            secure=use_secure,
         )
 
     def _ensure_bucket(self, bucket: DocumentBucket) -> DocumentBucket:

@@ -20,7 +20,7 @@ questions:
   group: General
 
 - variable: global.minioHost
-  description: "External MinIO S3 API endpoint reachable from end-user browsers (the registry generates pre-signed S3 URLs that browsers follow directly). Use the API hostname exposed by commons-base, NOT the Console hostname. Example: minio-api.<namespace>.openg2p.org (do not include scheme or trailing slash). MinIO is assumed to be served over HTTPS via the Istio gateway."
+  description: "External Garage/MinIO S3 API hostname reachable from end-user browsers (presigned URLs are opened directly). Host only — no scheme, path, or trailing slash. Example for commons Garage: garage.<namespace>.openg2p.org. Do not use commons-garage:3900 (browsers cannot reach it). Pair with global.minioSecure=true for HTTPS."
   type: string
   label: MinIO S3 API Host
   group: General
