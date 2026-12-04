@@ -28,15 +28,15 @@ global:
   minioSecretKey: root-password
   minioReadonlyAccessKey: readonly-user
   minioReadonlySecretKey: readonly-password
-  # External MinIO S3 API endpoint. Must be reachable from end-user browsers
-  # because the registry generates pre-signed S3 URLs that browsers follow
-  # directly. Commons-base's Istio VirtualService exposes the S3 API at
-  # `minio-api.<basedomain>` (apiHost in commons-base values.yaml). The
-  # default below is a placeholder using the namespace + openg2p.org —
-  # OPERATORS MUST override this in `questions.yaml` / Rancher UI / values
-  # file to match their actual base domain. NOTE: `minio.<basedomain>` is
-  # the *Console* UI — do NOT point S3 clients at it.
-  minioHost: 'commons-garage:3900'
+  # External S3 API host for Garage/MinIO. Must be reachable from end-user
+  # browsers because the registry generates pre-signed URLs that browsers
+  # open directly. Host only — no scheme, path, or trailing slash (MinIO SDK
+  # rejects those). Scheme is controlled by minioSecure below.
+  # Commons Garage VS is typically `garage.<namespace>.openg2p.org`.
+  # Override in questions.yaml / Rancher / values if your cluster differs.
+  # Do NOT use the in-cluster host `commons-garage:3900` here — that produces
+  # presigned URLs browsers cannot open.
+  minioHost: 'garage.{{ .Release.Namespace }}.openg2p.org'
   # MinIO buckets — hard-set to match DocumentBucket enum values used by
   # the platform document handler (physical bucket name == enum value).
   # Catalog rows store bucket as 'templates' / 'documents' / 'default'.
@@ -47,7 +47,7 @@ global:
   # is variant-specific (upload_images.py ships in a variant's db-seed image, not
   # this one) because the images belong to that variant's sample records.
   documentsBucketName: 'documents'
-  minioSecure: false
+  minioSecure: true
 
   # Security & Authentication
   keymanagerInstallationName: commons-services-keymanager
