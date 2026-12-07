@@ -12,7 +12,7 @@ class DocumentHandler(BaseService, ABC):
     """
     Abstract document storage handler.
 
-    Concrete implementations (e.g. MinioClient) must never be instantiated or
+    Concrete implementations (e.g. S3Client) must never be instantiated or
     looked up directly; always obtain the active handler through
     document_factory.get_document_handler().
     """

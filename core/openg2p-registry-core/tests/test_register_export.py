@@ -37,7 +37,7 @@ def _stub_iam_data_policy_helper():
 
 _stub_iam_data_policy_helper()
 
-from openg2p_registry_core.helpers.document.minio_client import MinioClient
+from openg2p_registry_core.helpers.document.s3_client import S3Client
 from openg2p_registry_core.helpers.register_export import (
     build_main_export_conditions,
     build_related_export_conditions,
@@ -267,8 +267,8 @@ def test_search_text_adds_ilike():
     assert "%ada%" in compiled
 
 
-def test_named_minio_upload_keeps_caller_object_name():
-    client = MinioClient.__new__(MinioClient)
+def test_named_s3_upload_keeps_caller_object_name():
+    client = S3Client.__new__(S3Client)
     client.client = MagicMock()
     client.readonly_client = MagicMock()
     client.client.bucket_exists.return_value = True
