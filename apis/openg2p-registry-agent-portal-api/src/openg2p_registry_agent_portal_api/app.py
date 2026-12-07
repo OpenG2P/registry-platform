@@ -10,6 +10,7 @@ from openg2p_registry_core.app import Initializer as CoreInitializer
 from openg2p_registry_extensions.app import Initializer as ExtensionsInitializer
 
 from .controllers import (
+    G2PChangeRequestCoreController,
     G2PIntakeFormDataController,
     G2PIntakeFormMetadataController,
     G2PRegisterChangerequestController,
@@ -41,6 +42,7 @@ class Initializer(BaseInitializer):
         G2PRegisterSectionMetadataController().post_init()
         G2PRegisterDataController().post_init()
         G2PRegisterChangerequestController().post_init()
+        G2PChangeRequestCoreController().post_init()
         G2PIntakeFormMetadataController().post_init()
         G2PIntakeFormDataController().post_init()
 

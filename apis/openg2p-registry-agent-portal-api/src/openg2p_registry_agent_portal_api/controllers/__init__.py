@@ -1,3 +1,4 @@
+from .g2p_change_request_core_controller import G2PChangeRequestCoreController
 from .g2p_intake_form_data_controller import G2PIntakeFormDataController
 from .g2p_intake_form_metadata_controller import G2PIntakeFormMetadataController
 from .g2p_register_change_request_controller import G2PRegisterChangerequestController
