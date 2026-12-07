@@ -162,6 +162,106 @@ def test_pick_register_section_unique_and_mnemonic():
     assert service._pick_register_section(intake, [other, crop]) == crop
 
 
+def test_history_subject_uses_submission_subject_on_the_same_register():
+    row = SimpleNamespace(internal_record_id="farmer-1", link_internal_record_id=None)
+    assert G2PIntakeRegisterSectionMapService.history_subject_id(
+        ui_register_id="farmer",
+        submission_register_id="farmer",
+        submission_subject_id="farmer-1",
+        register_row=row,
+    ) == "farmer-1"
+
+
+def test_history_subject_uses_link_when_the_tab_is_on_another_register():
+    row = SimpleNamespace(internal_record_id="member-1", link_internal_record_id="household-1")
+    assert G2PIntakeRegisterSectionMapService.history_subject_id(
+        ui_register_id="household",
+        submission_register_id="farmer",
+        submission_subject_id="farmer-1",
+        register_row=row,
+    ) == "household-1"
+
+
+def test_history_subject_uses_the_row_when_another_register_has_no_link():
+    row = SimpleNamespace(internal_record_id="household-1", link_internal_record_id=None)
+    assert G2PIntakeRegisterSectionMapService.history_subject_id(
+        ui_register_id="household",
+        submission_register_id="farmer",
+        submission_subject_id="farmer-1",
+        register_row=row,
+    ) == "household-1"
+
+
+def test_subject_register_match_is_kept_and_skips_the_any_tab_fallback():
+    import asyncio
+
+    service = G2PIntakeRegisterSectionMapService()
+    intake = _section(section_id="farmer_crop_details_intake_section")
+    crop = _mapping(
+        intake_section=intake,
+        register_section=_section(),
+        ui_register_id="farmer",
+    )
+
+    async def subject_match(*_args, **_kwargs):
+        return crop
+
+    async def unexpected_fallback(*_args, **_kwargs):
+        raise AssertionError("any-tab fallback must not run when the subject register matches")
+
+    service._map_onto_subject_register = subject_match
+    service._tab_sections_for_section_id = unexpected_fallback
+
+    placements = asyncio.run(
+        service.map_intake_section_placements(intake, "farmer", session=None)
+    )
+    assert placements == [crop]
+    assert placements[0].register_section_id == "farmer_crop_crop_details_section_01"
+    assert placements[0].needs_transform is True
+
+
+def test_section_only_on_another_register_maps_once_per_tab():
+    import asyncio
+
+    service = G2PIntakeRegisterSectionMapService()
+    intake = _section(
+        section_id="household_household_non_farming_member_section",
+        section_register_id="member-register",
+        is_list=True,
+    )
+
+    async def no_subject_match(*_args, **_kwargs):
+        return None
+
+    async def household_tabs(*_args, **_kwargs):
+        return [
+            SimpleNamespace(
+                register_id="household",
+                tab_id="household_household_tab",
+                section_order=10,
+            ),
+            SimpleNamespace(
+                register_id="household",
+                tab_id="household_other_tab",
+                section_order=20,
+            ),
+        ]
+
+    service._map_onto_subject_register = no_subject_match
+    service._tab_sections_for_section_id = household_tabs
+
+    placements = asyncio.run(
+        service.map_intake_section_placements(intake, "farmer", session=None)
+    )
+    assert [item.register_tab_id for item in placements] == [
+        "household_household_tab",
+        "household_other_tab",
+    ]
+    assert {item.register_section_id for item in placements} == {intake.section_id}
+    assert {item.ui_register_id for item in placements} == {"household"}
+    assert all(item.needs_transform is False for item in placements)
+
+
 def test_pick_register_section_ambiguous_returns_none():
     service = G2PIntakeRegisterSectionMapService()
     intake = _section(section_mnemonic="same", is_list=True)

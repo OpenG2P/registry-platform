@@ -226,13 +226,22 @@ class G2PRegisterHistoryService(BaseService):
         for column in inspect(row.__class__).columns:
             if column.name in HISTORY_META_COLUMNS:
                 continue
-            value = getattr(row, column.name, None)
-            if isinstance(value, enum.Enum):
-                value = value.value
-            elif hasattr(value, "isoformat"):
-                value = value.isoformat()
-            record[column.name] = value
+            record[column.name] = self._json_value(getattr(row, column.name, None))
+        # Header widgets read the register row's created_* and last_approved_*.
+        # History stores the version event in created_* and approved_*.
+        record["created_by"] = getattr(row, "created_by", None)
+        record["created_at"] = self._json_value(getattr(row, "created_at", None))
+        record["last_approved_by"] = getattr(row, "approved_by", None)
+        record["last_approved_at"] = self._json_value(getattr(row, "approved_at", None))
         return record
+
+    @staticmethod
+    def _json_value(value):
+        if isinstance(value, enum.Enum):
+            return value.value
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return value
 
     def _records_from_rows(self, rows) -> list[dict]:
         return [self._serialize_history_row(row) for row in rows if self._has_domain_values(row)]

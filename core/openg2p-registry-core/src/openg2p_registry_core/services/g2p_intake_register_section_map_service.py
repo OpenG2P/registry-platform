@@ -34,6 +34,8 @@ class IntakeRegisterSectionMapping:
     register_section: G2PRegisterSection
     section_register_id: str
     needs_transform: bool
+    # Register that owns the tab. Empty means the submission register.
+    ui_register_id: str = ""
 
 
 class G2PIntakeRegisterSectionMapService(BaseService):
@@ -66,45 +68,41 @@ class G2PIntakeRegisterSectionMapService(BaseService):
         subject_register_id: str,
         session,
     ) -> IntakeRegisterSectionMapping | None:
-        """Resolve the register tab/section that should own this intake section's history."""
-        exact = await self._register_tab_section(
-            subject_register_id, intake_section.section_id, session
+        """First register tab/section that should own this intake section's history."""
+        placements = await self.map_intake_section_placements(
+            intake_section, subject_register_id, session
         )
-        if exact:
-            return IntakeRegisterSectionMapping(
-                intake_section_id=intake_section.section_id,
-                intake_section=intake_section,
-                register_tab_id=exact.tab_id,
-                register_section_id=intake_section.section_id,
-                register_section=intake_section,
-                section_register_id=intake_section.section_register_id,
-                needs_transform=False,
-            )
+        return placements[0] if placements else None
 
-        candidates = await self._register_sections_for_child_register(
-            subject_register_id,
-            intake_section.section_register_id,
-            session,
+    async def map_intake_section_placements(
+        self,
+        intake_section: G2PRegisterSection,
+        subject_register_id: str,
+        session,
+    ) -> list[IntakeRegisterSectionMapping]:
+        """Register tabs that should each receive a history row for this intake section.
+
+        Prefer a placement on the submission register, including a different
+        intake section id mapped onto a register section (crops). When that
+        misses, use every tab that already places this section id.
+        """
+        subject_mapping = await self._map_onto_subject_register(
+            intake_section, subject_register_id, session
         )
-        chosen = self._pick_register_section(intake_section, candidates)
-        if not chosen:
+        if subject_mapping is not None:
+            return [subject_mapping]
+
+        placements = self._mappings_for_tab_placements(
+            intake_section,
+            await self._tab_sections_for_section_id(intake_section.section_id, session),
+        )
+        if not placements:
             _logger.warning(
                 "No register tab/section for intake section %s on register %s",
                 intake_section.section_id,
                 subject_register_id,
             )
-            return None
-
-        register_section, tab_id = chosen
-        return IntakeRegisterSectionMapping(
-            intake_section_id=intake_section.section_id,
-            intake_section=intake_section,
-            register_tab_id=tab_id,
-            register_section_id=register_section.section_id,
-            register_section=register_section,
-            section_register_id=register_section.section_register_id,
-            needs_transform=register_section.section_id != intake_section.section_id,
-        )
+        return placements
 
     async def map_form_sections(
         self,
@@ -114,12 +112,102 @@ class G2PIntakeRegisterSectionMapService(BaseService):
     ) -> list[IntakeRegisterSectionMapping]:
         mappings: list[IntakeRegisterSectionMapping] = []
         for intake_section in await self.list_form_intake_sections(form_id, session):
-            mapping = await self.map_intake_section_to_register(
-                intake_section, subject_register_id, session
+            mappings.extend(
+                await self.map_intake_section_placements(
+                    intake_section, subject_register_id, session
+                )
             )
-            if mapping:
-                mappings.append(mapping)
         return mappings
+
+    @staticmethod
+    def history_subject_id(
+        *,
+        ui_register_id: str,
+        submission_register_id: str,
+        submission_subject_id: str | None,
+        register_row,
+    ) -> str | None:
+        """Subject id stamped on a history row so version history can find it.
+
+        A tab on the submission register belongs to that submission's subject.
+        A tab on another register belongs to the linked parent, or to the row
+        itself when the row has no parent.
+        """
+        tab_register_id = ui_register_id or submission_register_id
+        if tab_register_id == submission_register_id:
+            return submission_subject_id or getattr(register_row, "internal_record_id", None)
+        return (
+            getattr(register_row, "link_internal_record_id", None)
+            or getattr(register_row, "internal_record_id", None)
+        )
+
+    async def _map_onto_subject_register(
+        self,
+        intake_section: G2PRegisterSection,
+        subject_register_id: str,
+        session,
+    ) -> IntakeRegisterSectionMapping | None:
+        exact = await self._register_tab_section(
+            subject_register_id, intake_section.section_id, session
+        )
+        if exact:
+            return self._mapping_for_section(
+                intake_section,
+                tab_id=exact.tab_id,
+                ui_register_id=subject_register_id,
+                register_section=intake_section,
+            )
+
+        candidates = await self._register_sections_for_child_register(
+            subject_register_id,
+            intake_section.section_register_id,
+            session,
+        )
+        chosen = self._pick_register_section(intake_section, candidates)
+        if not chosen:
+            return None
+
+        register_section, tab_id = chosen
+        return self._mapping_for_section(
+            intake_section,
+            tab_id=tab_id,
+            ui_register_id=subject_register_id,
+            register_section=register_section,
+        )
+
+    def _mappings_for_tab_placements(
+        self,
+        intake_section: G2PRegisterSection,
+        tab_sections: list,
+    ) -> list[IntakeRegisterSectionMapping]:
+        return [
+            self._mapping_for_section(
+                intake_section,
+                tab_id=tab_section.tab_id,
+                ui_register_id=tab_section.register_id,
+                register_section=intake_section,
+            )
+            for tab_section in tab_sections
+        ]
+
+    def _mapping_for_section(
+        self,
+        intake_section: G2PRegisterSection,
+        *,
+        tab_id: str,
+        ui_register_id: str,
+        register_section: G2PRegisterSection,
+    ) -> IntakeRegisterSectionMapping:
+        return IntakeRegisterSectionMapping(
+            intake_section_id=intake_section.section_id,
+            intake_section=intake_section,
+            register_tab_id=tab_id,
+            register_section_id=register_section.section_id,
+            register_section=register_section,
+            section_register_id=register_section.section_register_id,
+            needs_transform=register_section.section_id != intake_section.section_id,
+            ui_register_id=ui_register_id,
+        )
 
     def transform_records(
         self,
@@ -159,6 +247,16 @@ class G2PIntakeRegisterSectionMapService(BaseService):
             if payload.get("section_register_id") == mapping.section_register_id:
                 return payload
         return None
+
+    async def _tab_sections_for_section_id(self, section_id: str, session) -> list:
+        rows = (
+            await session.execute(
+                select(G2PRegisterUITabSection)
+                .where(G2PRegisterUITabSection.section_id == section_id)
+                .order_by(G2PRegisterUITabSection.section_order.asc())
+            )
+        ).scalars().all()
+        return list(rows)
 
     async def _register_tab_section(
         self,
