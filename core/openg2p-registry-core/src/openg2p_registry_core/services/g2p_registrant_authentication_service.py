@@ -6,9 +6,11 @@ from typing import Any
 from cryptography.fernet import Fernet
 
 from sqlalchemy import desc, or_, select
+
+from openg2p_fastapi_common.models import BaseORMModel
 from openg2p_fastapi_common.service import BaseService
 from openg2p_fastapi_common.context import get_async_session_maker
-from openg2p_fastapi_common.crypto import CryptoFactory
+from openg2p_fastapi_common.crypto import KeymanagerCryptoHelper
 
 from iam_core.models import LoginProvider
 from iam_core.schemas import TokenEndpointAuthMethod
@@ -46,6 +48,33 @@ _config = Settings.get_config()
 _PENDING_CR_EXISTS_MESSAGE = (
     "A pending change request already exists for this record and section"
 )
+
+
+def _resolve_register_model(register_mnemonic: str):
+    """Return the concrete G2PRegister<Mnemonic> model class.
+
+    Resolved through SQLAlchemy's mapper registry rather than by importing a
+    fixed module path. `G2PRegister` is abstract and each manifestation defines
+    its own concrete table in its OWN package -- e.g. a variant ships
+    `openg2p_registry_<variant>_extension`, not the `openg2p_registry_extensions`
+    that the rest of this codebase imports by name and that is installed
+    nowhere. That import raised ModuleNotFoundError on every call; the caller
+    caught it, degraded foundational_id to "", and every authentication then
+    failed at the binding check reporting "record does not have a
+    foundational_id" for records that plainly had one.
+
+    Anything mapped is in the registry whichever package declared it, so this
+    works for every manifestation. Failure to resolve raises, because silently
+    continuing without a foundational_id is what hid the fault before.
+    """
+    name = f"G2PRegister{register_mnemonic}"
+    for mapper in BaseORMModel.registry.mappers:
+        if mapper.class_.__name__ == name:
+            return mapper.class_
+    raise G2PRegistryException(
+        code=G2PRegistryErrorCodes.REGISTER_NOT_FOUND.value[1],
+        message=f"No register model {name} is mapped for this deployment.",
+    )
 
 
 class _ClaimsCrypto:
@@ -131,6 +160,7 @@ class G2PRegistrantAuthenticationService(BaseService):
         internal_record_id: str,
         provider_id: str,
         initiated_by_staff_id: str,
+        foundational_id: str | None = None,
     ) -> tuple[str, str, str]:
         session_maker = get_async_session_maker()
         async with session_maker() as session:
@@ -147,7 +177,13 @@ class G2PRegistrantAuthenticationService(BaseService):
                 )
 
             provider = await session.get(G2PRegistrantAuthenticationProvider, provider_id)
-            if not provider:
+            # The provider id comes from the caller. Providers belong to a register
+            # (get_available_providers lists only this register's), and one that
+            # belongs elsewhere -- a test or mock IdP, say -- must not be usable
+            # to authenticate this register's records. Reported as "not found"
+            # rather than its own error so the response does not reveal which
+            # provider ids exist for other registers.
+            if not provider or provider.register_id != register_id:
                 raise G2PRegistryException(
                     code=G2PRegistryErrorCodes.REGISTRANT_AUTH_PROVIDER_NOT_FOUND.value[1],
                     message="Authentication provider not found.",
@@ -169,31 +205,30 @@ class G2PRegistrantAuthenticationService(BaseService):
             await session.commit()
             await session.refresh(auth)
 
-            # Get foundational_id from register record
-            try:
-                # Get the implementation class for this register (similar to G2PRegisterService)
-                if register_definition:
-                    import importlib
-                    module = importlib.import_module("openg2p_registry_extensions.register_domain.models")
-                    register_class_prefix = "G2PRegister"
-                    implementation_class_name = f"{register_class_prefix}{register_definition.register_mnemonic}"
-                    implementation_class = getattr(module, implementation_class_name)
-                    
-                    # Fetch the record by internal_record_id
-                    register_record = (
-                        await session.execute(
-                            select(implementation_class).where(
-                                implementation_class.internal_record_id == internal_record_id
-                            )
+            # Get foundational_id from the register record. It is carried in the
+            # transaction context and checked against the subject eSignet
+            # returns, so resolving it is what makes the authentication bound to
+            # a person rather than merely successful.
+            # A caller that already holds the record's foundational_id passes it
+            # in. The agent portal does: it read the manifestation's VC view to
+            # find the record in the first place. That matters because the
+            # concrete model lives in the manifestation's own package, which is
+            # installed in the staff API but deliberately NOT in the agent
+            # portal API -- the Registry Platform owns that service and stays
+            # manifestation-agnostic, taking claims from a view instead.
+            if foundational_id is None:
+                implementation_class = _resolve_register_model(
+                    register_definition.register_mnemonic
+                )
+                register_record = (
+                    await session.execute(
+                        select(implementation_class).where(
+                            implementation_class.internal_record_id == internal_record_id
                         )
-                    ).scalar()
-                    
-                    foundational_id = register_record.foundational_id if register_record and hasattr(register_record, 'foundational_id') and register_record.foundational_id else ""
-                else:
-                    foundational_id = ""
-            except (AttributeError, ModuleNotFoundError):
-                # Fallback if we can't determine the implementation class
-                foundational_id = ""
+                    )
+                ).scalar()
+                foundational_id = getattr(register_record, "foundational_id", "")
+            foundational_id = str(foundational_id or "")
 
         login_provider = self._provider_to_login_provider(provider)
         adapter = self._adapters.resolve_for_provider(login_provider)
@@ -260,7 +295,7 @@ class G2PRegistrantAuthenticationService(BaseService):
                     login_provider.token_endpoint_auth_method
                     == TokenEndpointAuthMethod.private_key_jwt_keymanager
                 ):
-                    crypto_helper = CryptoFactory.get()
+                    crypto_helper = KeymanagerCryptoHelper.get_component() or KeymanagerCryptoHelper()
 
                 token_response = await adapter.exchange_code_for_token(
                     login_provider=login_provider,

@@ -45,13 +45,11 @@ class G2PAweIntegrationService(BaseService):
         return token
 
     async def _resolve_service_bearer_token(self) -> str | None:
-        """Client-credentials token from MasterDataClient Settings (cached)."""
+        """Client-credentials token of the Master Data client (cached)."""
         try:
-            from ..helpers.master_data import MasterDataClient
+            from ..helpers.master_data_client import get_master_data_client
 
-            client = MasterDataClient.get_component()
-            if client is None:
-                client = MasterDataClient()
+            client = get_master_data_client()
             return (await client.get_staff_access_token() or "").strip() or None
         except Exception:
             _logger.exception(

@@ -1,7 +1,7 @@
 [project]
-name = "openg2p-farmer-registry-sanity"
+name = "openg2p-registry-sanity"
 version = "0.1.0"
-description = "In-cluster sanity suite for the OpenG2P Farmer Registry partner-api (DCI + consent enforcement)"
+description = "In-cluster sanity suite for an OpenG2P registry partner-api (DCI + consent enforcement)"
 requires-python = ">=3.10"
 dependencies = [
   "pytest>=8",
@@ -15,7 +15,7 @@ dependencies = [
 [tool.pytest.ini_options]
 markers = [
   "smoke: liveness/wiring checks that need no auth and create no data",
-  "e2e: signed DCI search round-trip (seeds a persistent PM partner + CM binding)",
+  "e2e: signed DCI search round-trip (seeds a persistent PM partner, key + policy)",
   "cr: change request -> AWE approval -> version history -> audit",
 ]
 # -s (no capture) so the titled banners + timestamped step lines print live and

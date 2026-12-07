@@ -30,7 +30,8 @@ def _load_policy_service_module():
     if "openg2p_registry_core.services.g2p_awe_policy_configuration_service" in sys.modules:
         return sys.modules["openg2p_registry_core.services.g2p_awe_policy_configuration_service"]
 
-    if "openg2p_registry_core.services" not in sys.modules:
+    stubbed = "openg2p_registry_core.services" not in sys.modules
+    if stubbed:
         pkg = types.ModuleType("openg2p_registry_core.services")
         pkg.__path__ = [str(_CORE_SRC / "services")]  # type: ignore[attr-defined]
         pkg.__package__ = "openg2p_registry_core.services"
@@ -43,7 +44,14 @@ def _load_policy_service_module():
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     assert spec.loader is not None
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        if stubbed:
+            # Remove the stub package (and the module loaded under it), so tests
+            # collected later import the real openg2p_registry_core.services.
+            sys.modules.pop(spec.name, None)
+            sys.modules.pop("openg2p_registry_core.services", None)
     return module
 
 

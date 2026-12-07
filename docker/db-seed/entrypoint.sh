@@ -7,26 +7,17 @@ set -e
 # Registry database:
 #   PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD
 #   LOAD_SAMPLE_DATA — "true" to load sample data from openg2p-data (default: "false")
-#   LOAD_IMAGES      — "true" to upload profile images to MinIO (default: "false")
-#   LOAD_TEMPLATES   — "true" to upload templates to MinIO (default: "false")
+#   LOAD_IMAGES      — "true" to upload sample profile images to the object store, if the registry ships any (default: "false")
 #   OPENG2P_DATA_DIR — cloned shared seed data (default: /openg2p-data)
 #   MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY — MinIO connection
 #   MINIO_SECURE     — "true" for HTTPS (default: "false")
-#   TEMPLATE_BUCKET_NAME, TEMPLATES_DIR — default bucket "templates" (DocumentBucket.TEMPLATES)
+#   TEMPLATE_BUCKET_NAME, TEMPLATES_DIR — default bucket "templates" (DocumentBucket.TEMPLATES).
+#     The image's templates are always uploaded; an image without any skips it.
 #   IMAGE_BUCKET_NAME, IMAGES_DIR — default bucket "documents" (DocumentBucket.DOCUMENTS)
 #
-# Master-data database (geo reference data; the master-data service is a generic
-# commons service and ships no seed data, so geo — which is registry sample /
-# reference data — is loaded here into the master_data DB over the network):
-#   MD_PGHOST, MD_PGPORT, MD_PGDATABASE, MD_PGUSER, MD_PGPASSWORD
-#   LOAD_GEO_DATA — "true" to load the geo hierarchy into master_data (default:
-#                   "false"). Enable alongside LOAD_SAMPLE_DATA so the geo ids the
-#                   registry rows derive already resolve in master_data.
-#
-#   SYNC_GEO_WIDGETS  — "true" to match the register's geo dropdowns to the
-#                       hierarchy Master Data actually holds (default: "false").
-#                       An extension's metadata hard-codes level names and depth;
-#                       a country whose pack disagrees gets empty dropdowns.
+# Master Data (read only, through its API — never its database; seeding never
+# writes Master Data). Used by a variant's loaders via /seed/mds_client.py:
+#   MDS_API_URL, MDS_TOKEN_URL, MDS_CLIENT_ID, MDS_CLIENT_SECRET
 #
 # AWE database (implementation extension data; optional):
 #   AWE_DB_SEED_ENABLED — "true" to seed the AWE Postgres database
@@ -37,12 +28,13 @@ set -e
 # ──────────────────────────────────────────────────────────────
 
 PGPORT="${PGPORT:-5432}"
-LOAD_GEO_DATA="${LOAD_GEO_DATA:-false}"
-SYNC_GEO_WIDGETS="${SYNC_GEO_WIDGETS:-false}"
 LOAD_SAMPLE_DATA="${LOAD_SAMPLE_DATA:-false}"
 LOAD_IMAGES="${LOAD_IMAGES:-false}"
-LOAD_TEMPLATES="${LOAD_TEMPLATES:-false}"
 AWE_DB_SEED_ENABLED="${AWE_DB_SEED_ENABLED:-false}"
+# Optional seeds an extension ships but not every install wants, as
+# /seed/optional/<name>/*.sql — e.g. an activity register a registry offers as
+# an option. Comma-separated names; empty runs none.
+OPTIONAL_SEEDS="${OPTIONAL_SEEDS:-}"
 
 SEED_DIR="/seed"
 META_DATA_DIR="${SEED_DIR}/meta_data"
@@ -110,36 +102,27 @@ echo "============================================="
 echo " OpenG2P Registry DB Seed"
 echo " Extension : ${EXTENSION_FOLDER:-unknown}"
 echo " Registry DB : ${PGDATABASE}@${PGHOST}:${PGPORT}"
-echo " Master DB   : ${MD_PGDATABASE:-unset}@${MD_PGHOST:-unset}:${MD_PGPORT:-5432}"
+echo " Master Data : ${MDS_API_URL:-unset} (API)"
 echo " AWE DB seed : ${AWE_DB_SEED_ENABLED}"
-echo " Geo data    : ${LOAD_GEO_DATA}"
 echo " Sample data : ${LOAD_SAMPLE_DATA}"
 echo " Images      : ${LOAD_IMAGES}"
-echo " Templates   : ${LOAD_TEMPLATES}"
+echo " Optional    : ${OPTIONAL_SEEDS:-none}"
 echo "============================================="
 
 # 1. Registry meta_data (includes awe-integration mappings under meta_data/)
 run_sql_files "$META_DATA_DIR" "meta-data"
 
-# 2. Optionally load geo reference data into the master_data DB. Must run before
-#    sample data so the geo ids derived by load_sample_data.py already resolve.
-if [ "$LOAD_GEO_DATA" = "true" ]; then
-  echo "[db-seed] Loading geo data into master_data ..."
-  python3 /seed/load_geo_data.py
-else
-  echo "[db-seed] Skipping geo data (LOAD_GEO_DATA=${LOAD_GEO_DATA})."
-fi
+# 1b. Optional seeds named in OPTIONAL_SEEDS, after meta_data (they may refer to
+#     registers it created).
+for name in $(echo "$OPTIONAL_SEEDS" | tr ',' ' '); do
+  if [ -d "${SEED_DIR}/optional/${name}" ]; then
+    run_sql_files "${SEED_DIR}/optional/${name}" "optional seed '${name}'"
+  else
+    echo "[db-seed] WARNING: optional seed '${name}' not found under ${SEED_DIR}/optional"
+  fi
+done
 
-# 2b. Optionally match the register's geo dropdowns to the loaded country. After
-#     meta_data, since it rewrites what meta_data just inserted.
-if [ "$SYNC_GEO_WIDGETS" = "true" ]; then
-  echo "[db-seed] Syncing geo widgets to the loaded country hierarchy ..."
-  python3 /seed/sync_geo_widgets.py
-else
-  echo "[db-seed] Skipping geo-widget sync (SYNC_GEO_WIDGETS=${SYNC_GEO_WIDGETS})."
-fi
-
-# 3. Optionally load sample data.
+# 2. Optionally load sample data.
 #
 # The loader is NOT part of this image. Sample data is written against a specific
 # register's schema — the tables and the seed JSON both belong to a variant — so
@@ -147,6 +130,10 @@ fi
 # HOOK and the ordering, not the loader. A base install has no sample data at all
 # (loadSampleData=false, no seed-data), which is deliberate.
 if [ "$LOAD_SAMPLE_DATA" = "true" ]; then
+  # The demo staff users first: the sample approval policies and the sample
+  # intake flow name them. Sample data only; a production install has none.
+  echo "[db-seed] Creating the demo staff users ..."
+  python3 /seed/create_sample_staff_users.py
   if [ -f /seed/load_sample_data.py ]; then
     echo "[db-seed] Loading sample data ..."
     python3 /seed/load_sample_data.py
@@ -160,31 +147,35 @@ else
   echo "[db-seed] Skipping sample data (LOAD_SAMPLE_DATA=${LOAD_SAMPLE_DATA})."
 fi
 
-# 4. Optionally upload profile images to MinIO. Variant-supplied, same as above:
-#    the images are linked to the sample records that loader created.
+# 3. Optionally upload profile images to the object store. Variant-supplied, same
+#    as above: the images are linked to the sample records that loader created.
+#    Not every registry ships sample images (e.g. an activity register), so a
+#    missing uploader is skipped with a warning rather than failing the seed.
 if [ "$LOAD_IMAGES" = "true" ]; then
   if [ -f /seed/upload_images.py ]; then
-    echo "[db-seed] Uploading profile images to MinIO ..."
+    echo "[db-seed] Uploading profile images to the object store ..."
     python3 /seed/upload_images.py
   else
-    echo "[db-seed] ERROR: LOAD_IMAGES=true but this image ships no" \
-         "/seed/upload_images.py. Profile images accompany a variant's sample" \
-         "data — use a variant's db-seed image, or set loadImages=false." >&2
-    exit 1
+    echo "[db-seed] WARNING: LOAD_IMAGES=true but this registry ships no sample" \
+         "images (/seed/upload_images.py). Skipping image upload." >&2
   fi
 else
   echo "[db-seed] Skipping image upload (LOAD_IMAGES=${LOAD_IMAGES})."
 fi
 
-# 5. Optionally upload Jinja templates to MinIO (object key = filename)
-if [ "$LOAD_TEMPLATES" = "true" ]; then
-  echo "[db-seed] Uploading templates to MinIO ..."
-  python3 /seed/upload_templates.py
-else
-  echo "[db-seed] Skipping template upload (LOAD_TEMPLATES=${LOAD_TEMPLATES})."
-fi
+# 4. Upload the image's Jinja templates to the object store (object key =
+#    filename). Always: the seeded meta-data points at them, and a record
+#    without its template cannot be rendered. An image without templates skips.
+python3 /seed/upload_templates.py
 
-# 6. Optionally seed AWE database (policies, stages, callback_secret)
+# 5. AWE database (when AWE is on).
+#    - The callback secret, always: AWE needs it to call this release back.
+#    - The approval policies (awe_meta_data/*.sql: policies, stages, approver
+#      rules), only with sample data: they name the demo approvers. In
+#      production the policies are set up in AWE's admin portal, under the
+#      policy keys the registry's awe-integration meta-data binds its forms and
+#      change requests to; until then a submission is refused with AWE's
+#      "No active policy" error. Existing policies are never changed.
 if [ "$AWE_DB_SEED_ENABLED" = "true" ]; then
   if [ -z "$AWE_PGDATABASE" ] || [ -z "$AWE_PGHOST" ]; then
     echo "[db-seed] AWE_DB_SEED_ENABLED but AWE DB env incomplete — skipping AWE seed."
@@ -192,8 +183,13 @@ if [ "$AWE_DB_SEED_ENABLED" = "true" ]; then
     echo "---------------------------------------------"
     echo " AWE DB : ${AWE_PGDATABASE}@${AWE_PGHOST}:${AWE_PGPORT:-5432}"
     echo "---------------------------------------------"
-    run_sql_files "$AWE_META_DATA_DIR" "AWE meta_data" \
-      "$AWE_PGHOST" "${AWE_PGPORT:-5432}" "$AWE_PGDATABASE" "$AWE_PGUSER" "$AWE_PGPASSWORD"
+    if [ "$LOAD_SAMPLE_DATA" = "true" ]; then
+      run_sql_files "$AWE_META_DATA_DIR" "AWE sample approval policies" \
+        "$AWE_PGHOST" "${AWE_PGPORT:-5432}" "$AWE_PGDATABASE" "$AWE_PGUSER" "$AWE_PGPASSWORD"
+    else
+      echo "[db-seed] Skipping the sample approval policies (LOAD_SAMPLE_DATA=${LOAD_SAMPLE_DATA}):" \
+           "set the policies up in AWE's admin portal."
+    fi
     run_callback_secret
   fi
 fi

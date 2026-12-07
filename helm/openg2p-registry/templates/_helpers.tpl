@@ -35,6 +35,8 @@ Render Env values section
 
 {{- define "partnerApi.envVars" -}}
 {{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
 {{- include "partnerApi.baseEnvVars" (dict "envVars" $envVars "context" $) }}
 {{- end -}}
 
@@ -75,6 +77,8 @@ Render Env values section
 
 {{- define "beneApi.envVars" -}}
 {{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
 {{- include "beneApi.baseEnvVars" (dict "envVars" $envVars "context" $) }}
 {{- end -}}
 
@@ -115,6 +119,8 @@ Render Env values section
 
 {{- define "staffApi.envVars" -}}
 {{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
 {{- include "staffApi.baseEnvVars" (dict "envVars" $envVars "context" $) }}
 {{- end -}}
 
@@ -155,6 +161,8 @@ Render Env values section
 
 {{- define "celeryBeat.envVars" -}}
 {{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
 {{- include "celeryBeat.baseEnvVars" (dict "envVars" $envVars "context" $) }}
 {{- end -}}
 
@@ -195,6 +203,8 @@ Render Env values section
 
 {{- define "celeryWorker.envVars" -}}
 {{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
 {{- include "celeryWorker.baseEnvVars" (dict "envVars" $envVars "context" $) }}
 {{- end -}}
 
@@ -235,11 +245,13 @@ Render Env values section
 
 {{- define "staffUi.envVars" -}}
 {{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
 {{- include "staffUi.baseEnvVars" (dict "envVars" $envVars "context" $) }}
 {{- end -}}
 
 {{/*
-Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
+Sanity suite env — shared by the pm-seed, data-seed and test Jobs.
 */}}
 {{- define "registrySanity.env" -}}
 - name: SANITY_PARTNER_BASE_URL
@@ -252,10 +264,11 @@ Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
   value: {{ .Values.sanity.failOnError | quote }}
 - name: SANITY_READINESS_TIMEOUT
   value: {{ .Values.sanity.readinessTimeout | quote }}
+# The sanity partner's consent must be for this registry's data controller: the
+# partner API sends it to CM, which denies a consent for any other controller.
+# pm-seed creates the partner's PM policy for this same controller.
 - name: SANITY_CONTROLLER_ID
-  value: {{ .Values.sanity.controllerId | quote }}
-- name: SANITY_CM_AUDIENCE
-  value: {{ .Values.sanity.cmAudience | quote }}
+  value: {{ (tpl (.Values.global.consentDataController | default "") $) | default .Values.sanity.controllerId | quote }}
 - name: SANITY_DCI_SENDER_ID
   value: {{ .Values.sanity.dciSenderId | quote }}
 - name: SANITY_DCI_RECEIVER_ID
@@ -270,8 +283,12 @@ Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
   value: {{ .Values.sanity.dataScopes | quote }}
 - name: SANITY_DENIED_SCOPES
   value: {{ .Values.sanity.deniedScopes | quote }}
+{{- $sanityRegisterId := .Values.sanity.registerId | default .Values.sanity.farmerRegisterId | default "a0000000-0000-4000-8000-000000000001" }}
+- name: SANITY_REGISTER_ID
+  value: {{ $sanityRegisterId | quote }}
+# Deprecated: same value under the old env name, for sanity images built on an older base.
 - name: SANITY_FARMER_REGISTER_ID
-  value: {{ .Values.sanity.farmerRegisterId | quote }}
+  value: {{ $sanityRegisterId | quote }}
 - name: SANITY_CR_TAB_ID
   value: {{ .Values.sanity.crTabId | quote }}
 - name: SANITY_CR_SECTION_ID
@@ -282,6 +299,36 @@ Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
   value: {{ .Values.sanity.authReadyTimeout | quote }}
 - name: SANITY_AUDIT_TIMEOUT
   value: {{ .Values.sanity.auditTimeout | quote }}
+{{- if .Values.agentPortalApi.enabled }}
+# Agent Portal API (VC issuance). Emitted only when the component is deployed, so
+# an install without it is byte-for-byte what it was before the capability
+# existed. Absent env => the VC tests skip with a reason rather than failing.
+- name: SANITY_AGENT_BASE_URL
+  value: {{ if .Values.agentPortalApi.enabled }}"http://{{ .Release.Name }}-agent-portal-api"{{ else }}""{{ end }}
+- name: SANITY_AGENT_TOKEN_URL
+  value: {{ if .Values.agentPortalApi.enabled }}"{{ tpl .Values.global.keycloakBaseUrl $ }}/realms/{{ tpl .Values.global.agentKeycloakRealm $ }}/protocol/openid-connect/token"{{ else }}""{{ end }}
+- name: SANITY_AGENT_CLIENT_ID
+  value: {{ include "common.tplvalues.render" (dict "value" .Values.global.agentKeycloakClientId "context" $) | quote }}
+- name: SANITY_AGENT_REALM
+  value: {{ include "common.tplvalues.render" (dict "value" .Values.global.agentKeycloakRealm "context" $) | quote }}
+- name: SANITY_AGENT_USERNAME
+  value: {{ .Values.sanity.agentUsername | quote }}
+- name: SANITY_AGENT_PASSWORD
+  value: {{ .Values.sanity.agentPassword | quote }}
+- name: SANITY_VC_NATIONAL_ID
+  value: {{ .Values.sanity.vcNationalId | quote }}
+{{- if .Values.agentPortalApi.walletIssuance.enabled }}
+{{- /*
+  The wallet test plays the part of the wallet, so it talks to Certify DIRECTLY
+  rather than through the Agent Portal API. Only set when wallet issuance is on;
+  without it that test skips instead of failing.
+*/}}
+- name: SANITY_CERTIFY_BASE_URL
+  value: {{ include "common.tplvalues.render" (dict "value" .Values.global.certifyBaseUrl "context" $) | quote }}
+- name: SANITY_CERTIFY_AUDIENCE
+  value: {{ include "common.tplvalues.render" (dict "value" .Values.global.certifyAudience "context" $) | quote }}
+{{- end }}
+{{- end }}
 # Registry staff-portal-api — the change-request e2e logs in as REAL demo users
 # via the password grant. The registry's Keycloak client is a browser OIDC
 # client with no service account, and the users keycloak-init provisions
@@ -333,7 +380,7 @@ Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
   value: {{ .Values.sanity.aweAdminClientId | quote }}
 - name: SANITY_AWE_ADMIN_ROLE
   value: {{ .Values.sanity.aweAdminRole | quote }}
-# Registry DB — inject the sanity farmer, and read it back to assert the change
+# Registry DB — inject the sanity record, and read it back to assert the change
 # request was applied and that version history was written.
 - name: SANITY_REGISTRY_PGHOST
   value: {{ .Values.global.postgresqlHost | quote }}
@@ -380,7 +427,8 @@ Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
       name: {{ include "common.tplvalues.render" (dict "value" .Values.sanity.auditDbSecret "context" $) | quote }}
       key: {{ include "common.tplvalues.render" (dict "value" .Values.sanity.auditDbUserPasswordKey "context" $) | quote }}
       optional: true
-# Partner Management — key servability check + admin seed (staff-portal-api).
+# Partner Management — key + policy servability checks (partner-api) and the
+# admin seed (staff-portal-api: onboarding / key-update / policy requests).
 - name: SANITY_PM_PARTNER_API_URL
   value: {{ tpl .Values.global.partnerManagementApiUrl $ | quote }}
 - name: SANITY_PM_ADMIN_URL
@@ -396,22 +444,128 @@ Sanity suite env — shared by the pm-seed, cm-seed, and test Jobs.
       name: {{ tpl .Values.global.pmSeedClientId $ | quote }}
       key: client_secret
       optional: true
-# Consent Manager — staff-portal-api (binding+policy seed) + admin token.
-- name: SANITY_CM_STAFF_URL
-  value: {{ tpl .Values.global.consentManagerStaffUrl $ | quote }}
-- name: SANITY_CM_AUTH_ENABLED
-  value: "true"
-- name: SANITY_CM_TOKEN_URL
-  value: "{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/token"
-- name: SANITY_CM_CLIENT_ID
-  value: {{ tpl .Values.global.consentManagerAuthClientId $ | quote }}
-# The CM Keycloak client's secret. Must hold CONSENT_MANAGER_ADMIN (for the CM
-# binding) and partner_manager (for the PM key seed — pm_seed falls back to
-# these creds). Optional: absent → the e2e seed is skipped, not failed.
-- name: SANITY_CM_CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ tpl .Values.global.consentManagerAuthClientId $ | quote }}
-      key: client_secret
-      optional: true
+{{- end -}}
+
+{{/*
+Agent Portal API helpers (VC issuance). Mirrors the other audiences; agents are
+a distinct audience with their own realm, so they get their own component.
+*/}}
+{{- define "agentPortalApi.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create -}}
+{{ default (include "common.names.fullname" .) .Values.serviceAccount.name }}
+{{- else -}}
+{{ default "default" .Values.serviceAccount.name }}
+{{- end -}}
+{{- end -}}
+
+{{- define "agentPortalApi.imagePullSecrets" -}}
+{{- include "common.images.pullSecrets" (dict "images" (list .Values.image .Values.postgresCheckerInit.image) "global" .Values.global) -}}
+{{- end -}}
+
+{{- define "agentPortalApi.baseEnvVars" -}}
+{{- $context := .context -}}
+{{- range $k, $v := .envVars }}
+- name: {{ $k }}
+{{- if or (kindIs "int64" $v) (kindIs "float64" $v) (kindIs "bool" $v) }}
+  value: {{ $v | quote }}
+{{- else if kindIs "string" $v }}
+  value: {{ include "common.tplvalues.render" ( dict "value" $v "context" $context ) | squote }}
+{{- else }}
+  valueFrom: {{- include "common.tplvalues.render" ( dict "value" $v "context" $context ) | nindent 4}}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "agentPortalApi.envVars" -}}
+{{- $envVars := merge (deepCopy .Values.envVars) (deepCopy .Values.envVarsFrom) -}}
+{{- include "registry.dropMasterDataDbEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "registry.dropAweSecretEnv" (dict "envVars" $envVars "global" .Values.global) -}}
+{{- include "agentPortalApi.baseEnvVars" (dict "envVars" $envVars "context" $) }}
+{{- end -}}
+
+{{/*
+Agent Portal UI helpers. A Next.js server like the staff UI, configured from
+pod env at request time so one image serves every environment.
+*/}}
+{{- define "agentPortalUi.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create -}}
+{{ default (include "common.names.fullname" .) .Values.serviceAccount.name }}
+{{- else -}}
+{{ default "default" .Values.serviceAccount.name }}
+{{- end -}}
+{{- end -}}
+
+{{- define "agentPortalUi.imagePullSecrets" -}}
+{{- include "common.images.pullSecrets" (dict "images" (list .Values.image) "global" .Values.global) -}}
+{{- end -}}
+
+{{- define "agentPortalUi.envVars" -}}
+{{- range $k, $v := .Values.envVars }}
+- name: {{ $k }}
+{{- if or (kindIs "int64" $v) (kindIs "float64" $v) (kindIs "bool" $v) }}
+  value: {{ $v | quote }}
+{{- else if kindIs "string" $v }}
+  value: {{ include "common.tplvalues.render" ( dict "value" $v "context" $ ) | squote }}
+{{- else }}
+  valueFrom: {{- include "common.tplvalues.render" ( dict "value" $v "context" $ ) | nindent 4}}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Master Data database settings (*_MASTER_DATA_DB_*) only when the registry reads
+MDS's database directly (global.masterDataReadMode = db, the rollback). In api
+mode (the default) every Master Data read goes through MDS's API, so the pods get
+no MDS database credentials at all. Removes the keys from the given (copied) map.
+*/}}
+{{- define "registry.dropMasterDataDbEnv" -}}
+{{- $envVars := .envVars -}}
+{{- if ne (lower (toString (.global.masterDataReadMode | default "api"))) "db" -}}
+{{- range $k := keys $envVars -}}
+{{- if contains "_MASTER_DATA_DB_" $k -}}
+{{- $_ := unset $envVars $k -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Drop env vars that reference AWE-only Secrets when AWE is disabled.
+
+The callback HMAC Secret (`global.aweCallbackHmacSecretName`) is only minted by
+templates/awe-callback-hmac-secret.yaml when `global.aweEnabled` is true. A
+component's `envVarsFrom` that still references it non-optionally would leave
+the pod in CreateContainerConfigError, so with AWE off every `*_AWE_CALLBACK_HMAC_SECRET`
+entry (and any other entry whose secretKeyRef names that Secret) is removed.
+*/}}
+{{- define "registry.dropAweSecretEnv" -}}
+{{- $envVars := .envVars -}}
+{{- if not .global.aweEnabled -}}
+{{- range $k, $v := $envVars -}}
+{{- if contains "_AWE_CALLBACK_HMAC_SECRET" $k -}}
+{{- $_ := unset $envVars $k -}}
+{{- else if kindIs "map" $v -}}
+{{- $ref := get $v "secretKeyRef" -}}
+{{- if and (kindIs "map" $ref) (contains "aweCallbackHmacSecretName" (toString (get $ref "name"))) -}}
+{{- $_ := unset $envVars $k -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Public hostname of one of this registry's APIs: the registry hostname with
+"-<name>-api" after its first label, so a person-facing host has a plain name
+and a headless one ends in "-api" (one DNS label, so a *.<Base Domain> wildcard
+certificate covers it).
+  agents.trial.openg2p.org + "staff" -> agents-staff-api.trial.openg2p.org
+Called from tpl-rendered values, with the root context:
+  {{ include "openg2p-registry.apiHostname" (dict "name" "staff" "context" $) }}
+Only .Values.global is read: it stays un-boxed in the component templates'
+rebound context (see the note under partnerApi.istio in values.yaml).
+*/}}
+{{- define "openg2p-registry.apiHostname" -}}
+{{- $registryHostname := tpl .context.Values.global.registryHostname .context -}}
+{{- regexReplaceAll "^([^.]+)" $registryHostname (printf "${1}-%s-api" .name) -}}
 {{- end -}}

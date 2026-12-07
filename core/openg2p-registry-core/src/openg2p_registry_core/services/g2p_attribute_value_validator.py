@@ -1,39 +1,88 @@
 import logging
+import time
 from typing import Any, Iterable, Optional
 
 from openg2p_fastapi_common.service import BaseService
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from ..config import Settings
+from ..engine import get_engines
 from ..errors import G2PRegistryErrorCodes, G2PRegistryException
 
 _config = Settings.get_config(strict=False)
 _logger = logging.getLogger("g2p-attribute-value-validator")
+_now = time.monotonic
+
+
+def _read_mode() -> str:
+    mode = str(getattr(_config, "master_data_read_mode", "api") or "api").strip().lower()
+    return "db" if mode == "db" else "api"
 
 
 class G2PAttributeValueValidator(BaseService):
-    """Validate change-request codes against Master Data code lists."""
+    """Validate change-request codes against Master Data code lists.
+
+    Codes are checked against the ACTIVE values of each list's version in
+    effect (latest, or the pinned catalogue release): a retired code is
+    rejected for new data. Read through MDS's catalogue API
+    (``master_data_read_mode = "api"``, cached by version there) or, as a
+    rollback, from MDS's current-state tables (``"db"``, which hold only active
+    values too).
+    """
 
     def __init__(self):
         super().__init__()
+        self._codes: Optional[dict[str, set[str]]] = None
+        self._loaded_at: float | None = None
 
     @property
     def enabled(self) -> bool:
         return bool(getattr(_config, "validate_attribute_values", False))
 
     def invalidate(self) -> None:
-        from ..helpers.master_data import MasterDataClient
-
-        client = MasterDataClient.get_component()
-        if client is not None:
-            client.invalidate()
+        self._codes = None
+        self._loaded_at = None
 
     async def _load(self) -> dict[str, set[str]]:
-        from ..helpers.master_data import MasterDataClient
+        if _read_mode() == "api":
+            from ..helpers.master_data_client import get_master_data_client
 
-        client = MasterDataClient.get_component()
-        if client is None:
-            client = MasterDataClient()
-        return await client.get_attribute_codes()
+            codes, _versions = await get_master_data_client().all_list_codes()
+            return codes
+        return await self._load_from_db()
+
+    async def _load_from_db(self) -> dict[str, set[str]]:
+        now = _now()
+        if (
+            self._codes is not None
+            and self._loaded_at is not None
+            and now - self._loaded_at < _config.cache_expires_in_seconds
+        ):
+            return self._codes
+
+        master_data_engine = get_engines().get("db_engine_master_data")
+        if master_data_engine is None:
+            raise RuntimeError("Master Data database engine is not configured")
+
+        session_maker = async_sessionmaker(master_data_engine, expire_on_commit=False)
+        async with session_maker() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT attribute_id, value_code "
+                        "FROM g2p_attribute_values "
+                        "WHERE value_code IS NOT NULL"
+                    )
+                )
+            ).all()
+
+        codes: dict[str, set[str]] = {}
+        for attribute_id, value_code in rows:
+            codes.setdefault(attribute_id, set()).add(value_code)
+        self._codes = codes
+        self._loaded_at = now
+        return codes
 
     @staticmethod
     def _path_fields(value: Any) -> Iterable[str]:

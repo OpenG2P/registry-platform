@@ -1,114 +1,113 @@
 questions:
 
 # General
+- variable: global.baseDomain
+  description: >-
+    The DNS domain every OpenG2P hostname in this environment sits under. Every
+    other hostname on this form defaults to a name under it — the registry, the
+    Agent Portal, Keycloak, eSignet, Certify, the ID generator and the
+    cookie domain — so on a non-openg2p.org deployment set this ONE value and the
+    rest follow. Override an individual hostname below only where it genuinely
+    differs. Do not include a scheme or a trailing slash.
+  type: string
+  label: Base Domain
+  group: General
+
 - variable: global.registryHostname
-  description: Hostname under which all Registry services will be accessed
+  description: >-
+    Hostname of the registry's staff portal. Defaults to <release>.<Base Domain>.
+    Each API's hostname derives from it, with "-<api>-api" after its first label:
+    for agents.trial.openg2p.org the staff API is agents-staff-api.trial.openg2p.org
+    and the partner API agents-partner-api.trial.openg2p.org.
   type: string
   label: Registry Hostname
   group: General
 
 - variable: global.postgresqlHost
-  description: PostgreSQL server host
+  description: "PostgreSQL host. Leave as commons-postgresql (installed by commons-base); change only for an external server."
   type: string
-  label: PostgreSQL Server Host
-  group: General
+  label: PostgreSQL Host
+  group: Infrastructure
 
 - variable: global.keycloakBaseUrl
-  description: Keycloak Base URL used in all components
+  description: "Public Keycloak URL. Defaults to https://keycloak.<Base Domain>; change only for an external Keycloak."
   type: string
-  label: Keycloak Base URL
-  group: General
+  label: Keycloak URL
+  group: Infrastructure
 
 - variable: global.minioHost
-  description: "External Garage/MinIO S3 API hostname reachable from end-user browsers (presigned URLs are opened directly). Host only — no scheme, path, or trailing slash. Example for commons Garage: garage.<namespace>.openg2p.org. Do not use commons-garage:3900 (browsers cannot reach it). Pair with global.minioSecure=true for HTTPS."
+  description: "Object store (S3) API endpoint as host:port, no scheme. Leave as commons-garage:3900, the Garage installed by commons-base."
   type: string
-  label: MinIO S3 API Host
-  group: General
+  default: "commons-garage:3900"
+  label: Object Store (Garage) S3 API Host
+  group: Infrastructure
 
-- variable: keycloak-init.enabled
-  description: Run Keycloak Init to create realm and OIDC client
+- variable: global.minioSecure
+  description: "Use HTTPS to reach the object store. Off for the in-cluster Garage service."
   type: boolean
-  label: Keycloak Init
-  group: General
+  default: false
+  label: Object Store Uses HTTPS
+  group: Infrastructure
 
 - variable: staffApi.enabled
   description: Install Staff Portal API
   type: boolean
-  label: Staff Portal API
-  group: General
+  label: Install Staff Portal API?
+  group: Components
 
 - variable: staffUi.enabled
   description: Install Staff Portal UI
   type: boolean
-  label: Staff Portal UI
-  group: General
+  label: Install Staff Portal UI?
+  group: Components
 
 - variable: partnerApi.enabled
-  description: Install Partner API
+  description: "Install the Partner API: DCI search, data ingest and activities for partners (signed, consent-checked)."
   type: boolean
-  label: Partner API
-  group: General
+  label: Install Partner API?
+  group: Components
 
 - variable: global.partnerSignatureValidationEnabled
-  description: Verify the DCI request signature against Partner Management keys (Partner API). OFF by default, which accepts unsigned requests. Turn ON for production once Partner Management is wired.
+  description: Check the partner's signature on every Partner API call against the partner's key in Partner Management. On by default. If off, requests are accepted without checking who signed them, and data is returned to them. Turn off only for testing, or before Partner Management is set up.
   type: boolean
-  default: false
+  default: true
   label: Verify Partner Signature
-  group: Consent & Partner API
+  group: Partner API
+
+- variable: global.partnerDataScopesPublicGetEnabled
+  description: "On by default: anyone who can reach the partner API can read the list of data scopes (scope IDs, labels and field names, never data), and Partner Management can offer them as a checklist when policies are written. Turn off to keep field names private: partners then read the catalogue with a signed request, and Partner Management falls back to free text."
+  type: boolean
+  default: true
+  label: Allow Unsigned Read of Data Scope Catalogue
+  group: Partner API
 
 - variable: global.consentEnforcementEnabled
-  description: Enforce consent via the Consent Manager before returning data (Partner API), clamping fields to consented scopes. Requires a reachable Consent Manager. OFF by default, which returns records unclamped to any caller. Turn ON for production once the Consent Manager is wired.
+  description: Ask the Consent Manager before the Partner API returns data, and return only the fields the consent covers. The Consent Manager checks the consent and the partner's access policy in Partner Management. Needs a reachable Consent Manager. On by default. If off, records are returned in full, with no consent check. Turn off only for testing, or before the Consent Manager is set up.
   type: boolean
-  default: false
+  default: true
   label: Enforce Consent
-  group: Consent & Partner API
-
-- variable: global.registryCryptoBackend
-  description: How the Partner API verifies partner keys. 'partner-mgmt' fetches keys from Partner Management (recommended); 'keymanager' uses the legacy Mosip Keymanager; 'local' uses seeded keys (tests).
-  type: enum
-  options:
-    - partner-mgmt
-    - keymanager
-    - local
-  default: partner-mgmt
-  label: Partner Key Verification Backend
-  group: Consent & Partner API
-
-- variable: global.partnerManagementApiUrl
-  description: Partner Management partner-api base URL — source of partner public keys used to verify DCI signatures and consent objects.
-  type: string
-  default: 'http://commons-services-pm-partner-api'
-  label: Partner Management URL
-  group: Consent & Partner API
+  group: Consent
 
 - variable: global.consentManagerUrl
-  description: Consent Manager partner-api base URL (the /validate PDP endpoint) used when consent enforcement is enabled.
+  description: "The Consent Manager the Partner API asks before returning data: the registry's own (commons-services) by default. Used only when Enforce Consent is on."
   type: string
   default: 'http://commons-services-cm-partner-api'
   label: Consent Manager URL
-  group: Consent & Partner API
-
-- variable: global.websubBaseUrl
-  description: >-
-    MOSIP WebSub hub Service root, without /hub. Outgoing topics are registered
-    here, and async search results are published here. Defaults to the hub
-    installed by commons-services.
-  type: string
-  default: 'http://commons-services-websub'
-  label: WebSub Hub URL
-  group: Consent & Partner API
+  group: Consent
+  show_if: "global.consentEnforcementEnabled=true"
 
 - variable: beneApi.enabled
-  description: Install Beneficiary Portal API
+  description: "Install the Beneficiary Portal API. Off by default."
   type: boolean
-  label: Beneficiary Portal API
-  group: General
+  label: Install Beneficiary Portal API?
+  group: Components
+
 
 - variable: idgenerator.enabled
-  description: Install ID Generator service
+  description: "Install the ID Generator, which mints this registry's functional IDs (one pool per register; pools are set in YAML under idgenerator.idGenerator.appConfig.idTypes)."
   type: boolean
-  label: ID Generator
-  group: General
+  label: Install ID Generator?
+  group: Components
 
 # Images
 - variable: staffApi.image.repository
@@ -152,12 +151,21 @@ questions:
   type: string
   label: Beneficiary Portal API Image Repository
   group: Images
+  show_if: beneApi.enabled=true
 
 - variable: beneApi.image.tag
   description: Docker image tag for Beneficiary Portal API
   type: string
   label: Beneficiary Portal API Image Tag
   group: Images
+  show_if: beneApi.enabled=true
+
+- variable: agentPortalApi.image.tag
+  description: Docker image tag for Agent Portal API
+  type: string
+  label: Agent Portal API Image Tag
+  group: Images
+  show_if: agentPortalApi.enabled=true
 
 - variable: celeryBeat.image.repository
   description: Docker image repository for Celery Beat Producer
@@ -187,72 +195,60 @@ questions:
 
 # DB Seed
 - variable: dbSeed.enabled
-  description: Run DB seed Job to load configuration SQL scripts after pods start
+  description: "Load the registry's configuration (registers, forms, approval policies) into its database after install. Leave on."
   type: boolean
   label: Enable DB Seed
   group: DB Seed
 
 - variable: dbSeed.loadSampleData
-  description: Also load sample/demo data into the registry (farmers, households, lands, crops, livestock, farm inputs, membership and supporting tables). Off by default.
+  description: "Load the registry's demo content: its sample records (e.g. farmers, agents) and their supporting tables, the demo staff users (alex.carter, nina.patel, ...) and the sample approval policies that name them. Off by default; keep it off in production, where the approval policies are set up in AWE and staff are created in Keycloak."
   type: boolean
   label: Load Sample Data
   group: DB Seed
-
-- variable: dbSeed.syncGeoWidgets
-  description: Match this register's geo dropdowns to the hierarchy Master Data actually holds. An extension hard-codes its level names and how many there are; a country whose pack disagrees gets dropdowns that silently return nothing. Leave off to keep the metadata the extension shipped.
-  type: boolean
-  default: false
-  label: Match Geo Dropdowns to Country
-  group: DB Seed
-
-- variable: dbSeed.loadGeoData
-  description: "LEGACY. Loads a five-level country..village hierarchy into Master Data from a CSV, keyed by slug-paths. Leave OFF: Master Data seeds its own geography from a country pack keyed by P-code, and enabling this writes a second hierarchy over it in a different id space. Only for a deployment with no country pack."
-  type: boolean
-  default: false
-  label: Load Legacy Geo Data (deprecated)
-  group: DB Seed
+  show_if: dbSeed.enabled=true
 
 - variable: dbSeed.loadImages
-  description: Upload sample profile images to MinIO and link them to the seeded farmers. Requires Load Sample Data to be enabled.
+  description: "Upload sample profile images to the object store and link them to the sample records. Skipped, with a warning, for a registry that ships no sample images."
   type: boolean
   label: Load Sample Images
   group: DB Seed
+  show_if: dbSeed.loadSampleData=true
 
-- variable: dbSeed.loadTemplates
-  description: Upload Jinja templates from the db-seed image to MinIO after SQL seed (object key = filename). Requires MinIO to be reachable at global.minioHost.
-  type: boolean
-  label: Load Templates to MinIO
+- variable: dbSeed.optionalSeeds
+  description: "Optional seeds the registry's db-seed image ships (folders under /seed/optional), comma-separated, run after the registry's own seed — for example an activity register the registry offers but not every install needs. Leave empty for none."
+  type: string
+  default: ""
+  label: Optional Seeds
   group: DB Seed
+  show_if: dbSeed.enabled=true
 
 - variable: dbSeed.image.repository
   description: Docker image repository for the DB seed container
   type: string
   label: DB Seed Image Repository
   group: DB Seed
+  show_if: dbSeed.enabled=true
 
 - variable: dbSeed.image.tag
   description: Docker image tag for the DB seed container
   type: string
   label: DB Seed Image Tag
   group: DB Seed
+  show_if: dbSeed.enabled=true
+
+# Master Data
+- variable: global.catalogueRelease
+  description: "Usually leave empty (use the latest versions). To pin, enter the name of a published catalogue release, e.g. 2027.1, as listed under Releases in the Master Data admin UI. The staff UI's dropdowns still show the latest versions."
+  type: string
+  default: ""
+  label: Pinned Catalogue Release
+  group: Master Data
 
 # AWE
 - variable: global.aweEnabled
-  description: Enable AWE integration on staff-portal-api and seed AWE DB from db-seed job
+  description: "Send change requests and form submissions to the shared AWE (installed with commons-services) for approval, under the policies set up in AWE. Sample policies and their demo approvers load only with Load Sample Data."
   type: boolean
-  label: Enable AWE Integration
-  group: AWE
-
-- variable: global.aweBaseUrl
-  description: Public AWE API base URL (host only, no /v1/awe path)
-  type: string
-  label: AWE Base URL
-  group: AWE
-
-- variable: global.aweCallbackSecretId
-  description: callback_secret.id in AWE DB (must match seeded row)
-  type: string
-  label: AWE Callback Secret ID
+  label: Use AWE for Approvals
   group: AWE
 
 - variable: global.aweHttpTimeoutSeconds
@@ -260,18 +256,21 @@ questions:
   type: int
   label: AWE HTTP Timeout (s)
   group: AWE
+  show_if: global.aweEnabled=true
 
 - variable: global.aweWebhookTimestampToleranceSeconds
   description: Max clock skew (seconds) for inbound AWE webhook signatures
   type: int
   label: AWE Webhook Timestamp Tolerance (s)
   group: AWE
+  show_if: global.aweEnabled=true
 
 - variable: global.aweApproverUserPassword
-  description: Initial Keycloak password for seeded approver users
+  description: "Initial password of the demo staff users (alex.carter, nina.patel, ...), which db-seed creates with Load Sample Data, together with the sample approval policies that name them. Changed at first login."
   type: string
   label: AWE Approver User Password
   group: AWE
+  show_if: global.aweEnabled=true
 
 # Notifications
 - variable: global.notificationEnabled
@@ -328,46 +327,35 @@ questions:
   label: Notification WebSocket Hostname
   group: Notifications
 
-# ID Generator
-- variable: idgenerator.idGenerator.appConfig.idTypesNote
-  description: "Default ID types: farmer (12 digits), household (10 digits). To add, remove, or modify ID types, switch to 'Edit YAML' and update the idgenerator.idGenerator.appConfig.idTypes section."
-  type: string
-  label: ID Types Configuration
-  group: ID Generator
-  default: "See description — edit YAML to configure"
 
 # Audit Manager
 - variable: global.auditEnabled
-  description: Master switch for emitting audit events to OpenG2P Audit Manager. Must be true AND global.auditManagerUrl must be set for any audits to flow. Available from staff-portal-api 1.1.x.
+  description: "Send audit events to the Audit Manager installed with commons-services."
   type: boolean
   label: Audit Enabled
   group: Audit Manager
 
-- variable: global.auditManagerUrl
-  description: Internal URL of the OpenG2P Audit Manager service (e.g. http://audit-manager:80 when in the same namespace).
-  type: string
-  label: Audit Manager URL
-  group: Audit Manager
-
 - variable: global.auditAnonymousFailures
-  description: When true, also audit rejected anonymous calls (401/403). Set false to skip them and only audit authenticated user calls.
+  description: "Also audit rejected anonymous calls (401/403). Off audits only authenticated calls."
   type: boolean
   label: Audit Anonymous Failures
   group: Audit Manager
+  show_if: global.auditEnabled=true
 
 - variable: sanity.enabled
-  description: Run the in-cluster sanity suite on every install/upgrade (smoke checks the Partner API is live and the DCI route is served). Best-effort — a failure does not block the deploy.
+  description: Run the in-cluster sanity suite on every install and upgrade. The smoke tests check the Partner API is live and serves DCI search, and create nothing. A failing test fails the deploy unless "Sanity - Fail the Deploy on Test Failure" is off.
   type: boolean
   default: true
   label: Run Sanity Tests
   group: Sanity
 
 - variable: sanity.runE2e
-  description: Also run the full e2e. (1) Signed DCI + consent search — asserts a permitted, field-clamped result and that missing consent / bad signature are rejected. (2) Change request → AWE approval → applied change → version history → audit. This seeds test fixtures (a Keycloak user, a test farmer, a Partner Management key, a Consent Manager binding) and leaves them in place for inspection. Needs reachable PM, CM, AWE, Keycloak admin and the DBs, the enforcement switches ON, and the AWE issuer set to the external Keycloak URL. OFF by default; enable only on test environments.
+  description: Also run the full e2e. (1) Signed DCI + consent search — asserts a permitted, field-clamped result and that missing consent / bad signature are rejected. (2) Change request → AWE approval → applied change → version history → audit. This seeds test fixtures (a Keycloak user, a test record, a Partner Management partner with its key and access policy) and leaves them in place for inspection. Needs reachable PM, CM, AWE, Keycloak admin and the DBs, the enforcement switches ON, and the AWE issuer set to the external Keycloak URL. OFF by default; enable only on test environments.
   type: boolean
   default: false
   label: Sanity - Run Full E2E
   group: Sanity
+  show_if: sanity.enabled=true
 
 - variable: sanity.failOnError
   description: Fail the install/upgrade when a sanity test FAILS. Gates on failures, not skips — a test whose dependencies are not configured (no commons-services on a bring-up install) still skips and stays green. Turn off only where a red deploy is worse than an unverified one.
@@ -375,6 +363,7 @@ questions:
   default: true
   label: Sanity - Fail the Deploy on Test Failure
   group: Sanity
+  show_if: sanity.enabled=true
 
 - variable: sanity.readinessTimeout
   description: Seconds the suite waits for the registry APIs to come up before giving up. Raise it on a slow or heavily-loaded cluster where pods take longer to pass their probes.
@@ -382,34 +371,7 @@ questions:
   default: 180
   label: Sanity - API Readiness Timeout (s)
   group: Sanity
-
-- variable: sanity.searchText
-  description: "What the e2e DCI search matches on (ILIKE against search_text). Must be the sanity record's functional_record_id: the change-request test runs first and its approval regenerates search_text from the record's real columns, dropping any manually-stuffed marker. The seeder builds its record from this same value, so the two cannot drift."
-  type: string
-  default: SANITY-INDIVIDUAL-0001
-  label: Sanity - Record Search Text
-  group: Sanity
-
-- variable: sanity.regType
-  description: Register type the e2e exercises. Must match a register this deployment actually ships — the reference registry is Individual; a variant overrides it (farmer-registry uses Farmer).
-  type: string
-  default: Individual
-  label: Sanity - Register Type
-  group: Sanity
-
-- variable: sanity.dataScopes
-  description: "Comma-separated scopes the seeded consent policy allows, and which the e2e asserts come back. These MUST be top-level keys of this register's outgoing DCI template — clamping is a strict allow-list over the rendered record's top-level keys, so a scope naming anything else silently clamps every record to empty."
-  type: string
-  default: "demographic_info"
-  label: Sanity - Consented Data Scopes
-  group: Sanity
-
-- variable: sanity.deniedScopes
-  description: Comma-separated scopes deliberately NOT consented to. The e2e asserts these never appear in a response — this is the test that proves consent clamping actually clamps.
-  type: string
-  default: "member_identifier"
-  label: Sanity - Denied Data Scopes
-  group: Sanity
+  show_if: sanity.enabled=true
 
 - variable: sanity.aweSettleTimeout
   description: Seconds the e2e waits for AWE to apply an approved change request. AWE calls back asynchronously via webhook, so the change lands after the approval returns; too low a value fails a working deployment.
@@ -417,27 +379,204 @@ questions:
   default: 90
   label: Sanity - AWE Settle Timeout (s)
   group: Sanity
-
-- variable: global.consentManagerStaffUrl
-  description: Consent Manager staff-portal-api base URL — used only by the sanity e2e to seed the test partner's binding + policy.
-  type: string
-  default: 'http://commons-services-cm-api'
-  label: Consent Manager Staff URL (e2e seed)
-  group: Sanity
   show_if: sanity.runE2e=true
 
-- variable: global.partnerManagementAdminApiUrl
-  description: Partner Management staff-portal-api base URL — used only by the sanity e2e to onboard + approve the test partner's key.
-  type: string
-  default: 'http://commons-services-pm-staff-portal-api'
-  label: Partner Management Admin URL (e2e seed)
-  group: Sanity
-  show_if: sanity.runE2e=true
 - variable: global.csrfEnabled
-  description: Enable double-submit CSRF validation on state-changing staff-portal-api requests. Set false for local/dev troubleshooting only.
+  description: "Check a CSRF token on staff portal requests that change data. Leave on; turn off only to troubleshoot."
   type: boolean
   label: CSRF Enabled
   group: Security
+
+# ---------------------------------------------------------------------------
+# VC Issuance — the capability inside the Agent Portal API.
+#
+# Beyond these, turning issuance on needs things this form cannot supply:
+# the manifestation's VC view + vcDefinitions, the Keycloak `agent` realm, and
+# an eSignet provider row for registrant authentication. Edit YAML for those.
+# ---------------------------------------------------------------------------
+- variable: agentPortalApi.enabled
+  description: >-
+    MASTER SWITCH for verifiable credentials. Deploys the Agent Portal API —
+    credential issuance at an agent counter. Agents are a distinct audience from
+    staff (their own Keycloak realm), so this is separate from the Staff Portal.
+    Off by default; off means nothing at all is deployed.
+  type: boolean
+  label: Verifiable Credentials (Agent Portal)
+  group: VC Issuance
+
+- variable: agentPortalUi.enabled
+  description: >-
+    Install the Agent Portal UI — the reference web client agents use to issue
+    credentials. Needs the Agent Portal API.
+  type: boolean
+  label: Agent Portal UI
+  group: VC Issuance
+  show_if: agentPortalApi.enabled=true
+
+- variable: global.agentPortalHostname
+  description: >-
+    Public hostname of the Agent Portal UI. Defaults to
+    <release>-agent.<Base Domain> (e.g. registry-agent.trial.openg2p.org).
+    This host is also registered as the redirect URI on the Keycloak
+    agent-portal clients, so changing it here changes both.
+  type: string
+  label: Agent Portal Hostname
+  group: VC Issuance
+  show_if: agentPortalApi.enabled=true
+
+- variable: agentPortalApi.vcIssuance.enabled
+  description: >-
+    Issue verifiable credentials from the Agent Portal. A credential is only
+    issued after the beneficiary authenticates themselves via eSignet.
+  type: boolean
+  label: Enable VC Issuance
+  group: VC Issuance
+  show_if: agentPortalApi.enabled=true
+
+- variable: agentPortalApi.vcIssuance.bootstrap.enabled
+  description: >-
+    Leave ON (the default). The install then sets up everything a beneficiary's
+    eSignet login needs before a credential is issued: this registry's client
+    in eSignet, and the permission in IAM to issue credentials. Safe on every
+    upgrade; it never replaces a key in use. Turn OFF only if your team sets
+    these up by hand or with its own tooling.
+  type: boolean
+  default: true
+  label: Set Up Beneficiary Login Automatically
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+- variable: agentPortalApi.vcIssuance.bootstrap.esignet.hostname
+  description: >-
+    Public hostname of eSignet, used to derive the authorize/token/userinfo
+    endpoints and the issuer this register trusts. Must be the eSignet the
+    beneficiary is actually sent to.
+  type: string
+  label: eSignet Hostname
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.bootstrap.enabled=true
+
+- variable: agentPortalApi.vcIssuance.bootstrap.esignet.acrValues
+  description: >-
+    How the beneficiary proves who they are at the counter.
+    mosip:idp:acr:generated-code sends an OTP to their phone;
+    mosip:idp:acr:biometrics captures a fingerprint or iris and needs no phone.
+  type: enum
+  options:
+    - 'mosip:idp:acr:generated-code'
+    - 'mosip:idp:acr:biometrics'
+  default: 'mosip:idp:acr:generated-code'
+  label: Beneficiary Authentication Factor
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.bootstrap.enabled=true
+
+- variable: agentPortalApi.vcIssuance.registerId
+  description: >-
+    The register whose records may be issued credentials (Phase 1 issues to an
+    individual). Required when VC issuance is enabled.
+  type: string
+  label: Register ID
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+- variable: agentPortalApi.vcIssuance.authWindowSeconds
+  description: >-
+    How long the beneficiary's completed eSignet authentication may authorise an
+    issuance, in seconds. Kept short — the beneficiary is at the counter.
+  type: int
+  default: 300
+  label: Authentication Window (seconds)
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+- variable: agentPortalApi.vcIssuance.authProviderId
+  description: >-
+    Identifier of this register's eSignet provider row. The bootstrap creates the
+    row under this id and the Agent Portal API reads it, so the two cannot drift.
+    Change it only if you created the provider row yourself under another id.
+  type: string
+  default: 'esignet-{{ .Release.Name }}'
+  label: eSignet Provider ID
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+- variable: global.vcIssuer.did
+  description: >-
+    DID of the authority that signs these credentials. Must be the DID Inji
+    Certify was installed with, because Certify signs with the matching key and
+    a verifier resolves this DID to fetch it. Defaults to the same derivation the
+    Certify chart uses, so a standard install already agrees.
+  type: string
+  default: 'did:web:{{ tpl .Values.global.certifyHostname $ }}'
+  label: Issuer DID
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+
+- variable: global.certifyHostname
+  description: >-
+    Public hostname of Inji Certify. Must match the value used where Certify is
+    installed (commons-services global.certifyHostname): it determines both the
+    issuer DID stamped on credentials (did:web:<hostname>) and the audience
+    Certify accepts on incoming proofs. Change this rather than the audience URL
+    below — that is derived from it.
+  type: string
+  label: Certify Hostname
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+- variable: global.certifyAudience
+  description: >-
+    Audience claim the Agent Portal puts in its proof JWT. It must be one of the
+    values in Certify's `mosip.certify.authn.allowed-audiences`, which by default
+    Certify derives from its PUBLIC domain — e.g.
+    https://certify.<env>.openg2p.org/v1/certify/issuance/credential. This is NOT
+    the in-cluster service URL used for certifyBaseUrl: the base URL is where we
+    call Certify, the audience is what Certify expects to see inside the token.
+    Getting it wrong fails issuance at the credential request with an invalid
+    audience. Derived from the Certify Hostname above — set that instead, and
+    only override here if Certify's allowed-audiences was customised.
+  type: string
+  # Same templated default as values.yaml, so leaving it untouched keeps the
+  # hostname derivation instead of writing a literal placeholder into values.
+  default: 'https://{{ tpl .Values.global.certifyHostname $ }}'
+  label: Certify Proof Audience
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+- variable: global.agentKeycloakRealm
+  description: >-
+    Keycloak realm agents authenticate against. Distinct from the staff realm —
+    a staff token grants nothing on the Agent Portal API.
+  type: string
+  default: agent
+  label: Agent Keycloak Realm
+  group: VC Issuance
+  show_if: agentPortalApi.enabled=true
+
+- variable: agentPortalApi.pdf.issuerName
+  description: Issuing authority name printed on the credential.
+  type: string
+  default: OpenG2P
+  label: PDF Issuer Name
+  group: VC Issuance
+  show_if: agentPortalApi.vcIssuance.enabled=true
+
+# Activity registers
+- variable: celeryWorker.envVars.REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_ENABLED
+  label: "Pull submissions from ODK Central"
+  description: >-
+    For a registry with activity registers whose activities are collected with
+    ODK: append submissions of the ODK Central installed with commons-services
+    as activities, every five minutes. Also needs a Secret
+    <release>-odk-credentials (keys username, password) and the form's mapping
+    activated in the registry database; see the registry's deployment docs.
+    Leave off otherwise.
+  type: enum
+  options:
+    - "false"
+    - "true"
+  default: "false"
+  group: "Activity Registers"
 
 # Registry Connector
 - variable: registryConnector.enabled
@@ -446,12 +585,12 @@ questions:
   label: Install Registry Connector?
   group: Registry Connector
 - variable: global.connectorHostname
-  description: Public hostname for the Registry Connector (update with base domain)
+  description: Public hostname for the Registry Connector. The default is a template giving <release>-connector.<base domain>; replace it to use another hostname
   type: string
   label: Registry Connector Hostname
   group: Registry Connector
 - variable: global.partnerApiService
-  description: In-cluster Partner API service name (no scheme), e.g. <release>-partner-api
+  description: In-cluster Partner API service name (no scheme). The default is a template giving <release>-partner-api, this release's partner API
   type: string
   label: Partner API Service
   group: Registry Connector

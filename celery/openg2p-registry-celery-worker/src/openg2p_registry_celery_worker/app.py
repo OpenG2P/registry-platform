@@ -13,14 +13,14 @@ from openg2p_registry_core.cache import init_cache
 from openg2p_registry_core.helpers import (
     ApplicationReferenceGenerator,
     AweHelper,
-    MasterDataClient,
     PartnerManagementClient,
     TemplateHelper,
     WebsubHelper,
     get_document_handler,
 )
 from openg2p_fastapi_common.app import Initializer as BaseInitializer
-from openg2p_fastapi_common.exception import BaseExceptionHandler
+from openg2p_registry_core.cache import init_cache
+from openg2p_fastapi_common.exception import BaseExceptionHandler        
 from openg2p_registry_core.services import (
     G2PAttributeValueValidator,
     G2PAweIntegrationService,
@@ -52,13 +52,16 @@ class Initializer(BaseInitializer):
         init_cache()
         BaseExceptionHandler()
 
+        # Cache: core services use fastapi-cache's @cache (e.g. geo hierarchy,
+        # register metadata); without init every such call fails in the worker.
+        init_cache()
+
         # Helpers
         get_document_handler()
         ApplicationReferenceGenerator(_config.application_reference_format)
         TemplateHelper()
         WebsubHelper()
         PartnerManagementClient()
-        MasterDataClient()
         AweHelper()
         NotificationInitializer()
 

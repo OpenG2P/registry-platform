@@ -389,7 +389,7 @@ class G2PRegisterHierarchicalService(BaseService):
         Get the implementation class for a register based on its mnemonic.
         
         Args:
-            register_mnemonic: The register mnemonic (e.g., "Farmer", "Score")
+            register_mnemonic: The register mnemonic (e.g., "Individual", "Score")
             register_purpose: The register purpose (e.g., "CORE_TABLE", "REGISTER")
                           If None, will try extensions first, then core
             
@@ -397,7 +397,8 @@ class G2PRegisterHierarchicalService(BaseService):
             The SQLAlchemy model class for the register
         """
         _logger.info(f"Looking for implementation class for register_mnemonic='{register_mnemonic}' with purpose={register_purpose}")
-        
+        _reject_activity_register(register_mnemonic, register_purpose)
+
         # If register_purpose is CORE_TABLE, look in core models first
         if register_purpose == RegisterPurposeEnum.CORE_TABLE.value:
             try:
@@ -816,7 +817,10 @@ class G2PRegisterHierarchicalService(BaseService):
         # 1. Fetch Children (Down)
         child_registers = (await session.execute(
             select(G2PRegisterDefinition).where(
-                G2PRegisterDefinition.master_register_id == register_definition.register_id
+                G2PRegisterDefinition.master_register_id == register_definition.register_id,
+                # Activity registers are append-only logs that can grow without
+                # bound; they are read through /activity, never inlined here.
+                G2PRegisterDefinition.register_purpose != RegisterPurposeEnum.ACTIVITY.value,
             )
         )).scalars().all()
 
@@ -876,12 +880,12 @@ class G2PRegisterHierarchicalService(BaseService):
         """
         Get allowed parent records for a child section.
         
-        Given a subject record (e.g., FARMER) and a child section register (e.g., SEEDS),
+        Given a subject record (e.g., INDIVIDUAL) and a child section register (e.g., SEEDS),
         finds the parent register of that section (e.g., CROP) and returns all records
         from the parent register that are linked to the subject.
 
         Args:
-            subject_register_id: The register we're starting from (e.g., FARMER)
+            subject_register_id: The register we're starting from (e.g., INDIVIDUAL)
             subject_record_id: The specific record (internal_record_id)
             section_register_id: The child section's register (e.g., SEEDS)
 
@@ -950,3 +954,13 @@ class G2PRegisterHierarchicalService(BaseService):
                 master_register_id=parent_register.master_register_id,
                 allowed_parents=allowed_parents
             )
+
+
+def _reject_activity_register(register_mnemonic: str, register_purpose: str | None) -> None:
+    if register_purpose == RegisterPurposeEnum.ACTIVITY.value:
+        from ..errors import G2PRegistryErrorCodes, G2PRegistryException
+
+        raise G2PRegistryException(
+            code=G2PRegistryErrorCodes.ACTIVITY_NOT_SUPPORTED_FOR_REGISTER.value[1],
+            message=f"{register_mnemonic} is an activity register; use the /activity endpoints",
+        )

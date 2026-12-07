@@ -722,19 +722,30 @@ class G2PRegisterService(BaseService):
         session,
         data_policies: list[dict] | None = None,
     ) -> list[RegisterSummaryData]:
+        # Activity registers are registers too: they are listed (after the record
+        # registers) with their number of contexts — e.g. crop seasons — as the count.
         register_definitions: list[G2PRegisterDefinition] = (
             await session.execute(
                 select(G2PRegisterDefinition)
-                .where(G2PRegisterDefinition.register_purpose == RegisterPurposeEnum.REGISTER.value)
+                .where(G2PRegisterDefinition.register_purpose.in_(
+                    [RegisterPurposeEnum.REGISTER.value, RegisterPurposeEnum.ACTIVITY.value]
+                ))
+                .order_by(
+                    (G2PRegisterDefinition.register_purpose == RegisterPurposeEnum.ACTIVITY.value),
+                    G2PRegisterDefinition.register_rank,
+                )
             )
         ).scalars().all()
 
         register_summary_data_list: list[RegisterSummaryData] = []
 
         for register_definition in register_definitions:
-            total_record_count: int = await self._count_records_for_register(
-                register_definition, session, data_policies=data_policies
-            )
+            if register_definition.register_purpose == RegisterPurposeEnum.ACTIVITY.value:
+                total_record_count = await self._count_activity_contexts(register_definition, session)
+            else:
+                total_record_count: int = await self._count_records_for_register(
+                    register_definition, session, data_policies=data_policies
+                )
 
             register_summary_data: RegisterSummaryData = RegisterSummaryData(
                 register_id=register_definition.register_id,
@@ -742,7 +753,8 @@ class G2PRegisterService(BaseService):
                 register_subject=register_definition.register_subject,
                 has_image=register_definition.has_image,
                 register_icon=register_definition.register_icon,
-                total_record_count=total_record_count
+                total_record_count=total_record_count,
+                register_purpose=register_definition.register_purpose,
             )
             register_summary_data_list.append(register_summary_data)
 
@@ -750,6 +762,19 @@ class G2PRegisterService(BaseService):
 
 
 
+
+    @staticmethod
+    async def _count_activity_contexts(register_definition: G2PRegisterDefinition, session) -> int:
+        """An activity register's count on the dashboard: its contexts, e.g. crop seasons."""
+        from ..models import G2PActivityContext
+
+        return (
+            await session.execute(
+                select(func.count())
+                .select_from(G2PActivityContext)
+                .where(G2PActivityContext.register_id == register_definition.register_id)
+            )
+        ).scalar_one()
 
     async def _count_records_for_register(
         self,
@@ -876,6 +901,9 @@ class G2PRegisterService(BaseService):
 
     async def _check_register_has_data(self, register_definition: G2PRegisterDefinition, session) -> bool:
         """Check if a register has data in register table or change_request table (any state)"""
+        if register_definition.register_purpose == RegisterPurposeEnum.ACTIVITY.value:
+            return await self._check_activity_register_has_data(register_definition, session)
+
         # 1. Check register table (using dynamic class)
         try:
             module = importlib.import_module("openg2p_registry_extensions.register_domain.models")
@@ -902,6 +930,58 @@ class G2PRegisterService(BaseService):
             return True
 
         return False
+
+    @staticmethod
+    async def _check_activity_register_has_data(register_definition: G2PRegisterDefinition, session) -> bool:
+        """An activity register holds data once it has an activity or a context.
+
+        Its rows live in the extension's G2PActivity<Mnemonic> table, not in a
+        G2PRegister<Mnemonic> table or in change requests, so the record-register
+        check always found it empty.
+        """
+        from ..models import G2PActivityContext
+        from .g2p_activity_registry_service import G2PActivityRegistryService
+
+        activity_model, _ = G2PActivityRegistryService.resolve_classes(register_definition.register_mnemonic)
+        if activity_model is not None:
+            count = await session.execute(select(func.count()).select_from(activity_model).limit(1))
+            if count.scalar() > 0:
+                return True
+        count = await session.execute(
+            select(func.count())
+            .select_from(G2PActivityContext)
+            .where(G2PActivityContext.register_id == register_definition.register_id)
+            .limit(1)
+        )
+        return count.scalar() > 0
+
+    @staticmethod
+    def _reject_activity_identity_change(
+        register_definition: G2PRegisterDefinition, register_mnemonic: str | None, register_purpose: str | None
+    ) -> None:
+        """An activity register's mnemonic and purpose are fixed, data or not.
+
+        The mnemonic names the extension's G2PActivity<Mnemonic> classes, so renaming
+        the register detaches it from its tables; and a register cannot switch
+        between the activity and record kinds, whose storage differs entirely.
+        """
+        current = register_definition.register_purpose
+        is_activity = current == RegisterPurposeEnum.ACTIVITY.value
+        if is_activity and register_mnemonic is not None and register_mnemonic != register_definition.register_mnemonic:
+            raise G2PRegistryException(
+                code=G2PRegistryErrorCodes.ACTIVITY_REGISTER_IDENTITY_FIXED.value[1],
+                message=(
+                    f"'{register_definition.register_mnemonic}' is an activity register; its mnemonic names the "
+                    "extension's activity tables and cannot be changed"
+                ),
+            )
+        if register_purpose is not None and register_purpose != current and (
+            is_activity or register_purpose == RegisterPurposeEnum.ACTIVITY.value
+        ):
+            raise G2PRegistryException(
+                code=G2PRegistryErrorCodes.ACTIVITY_REGISTER_IDENTITY_FIXED.value[1],
+                message="A register cannot be changed to or from an activity register",
+            )
 
     async def _fetch_dashboard_registers(self, session) -> list[RegisterData]:
         """Fetch all registers for dashboard display (clone of _fetch_all_registers)"""
@@ -933,7 +1013,8 @@ class G2PRegisterService(BaseService):
         child_register_definitions: list[G2PRegisterDefinition] = (
             await session.execute(
                 select(G2PRegisterDefinition).where(
-                    G2PRegisterDefinition.master_register_id == master_register_id
+                    G2PRegisterDefinition.master_register_id == master_register_id,
+                    G2PRegisterDefinition.register_purpose != RegisterPurposeEnum.ACTIVITY.value,
                 )
             )
         ).scalars().all()
@@ -2528,6 +2609,14 @@ class G2PRegisterService(BaseService):
         """
         Create a new register definition and a null register schema record.
         """
+        if register_purpose == RegisterPurposeEnum.ACTIVITY.value:
+            # An activity register needs its extension's G2PActivity<Mnemonic>
+            # classes; one created from configuration would have no tables.
+            raise G2PRegistryException(
+                code=G2PRegistryErrorCodes.ACTIVITY_REGISTER_IDENTITY_FIXED.value[1],
+                message="Activity registers are defined by a registry extension and created by its seed, "
+                        "not from register configuration",
+            )
         session_maker = get_async_session_maker()
         async with session_maker() as session:
             # Check if register_mnemonic already exists
@@ -2626,6 +2715,8 @@ class G2PRegisterService(BaseService):
         async with session_maker() as session:
             # Validate register exists
             register_definition: G2PRegisterDefinition = await self.validate_register_definition(register_id, session)
+
+            self._reject_activity_identity_change(register_definition, register_mnemonic, register_purpose)
 
             # Check if register has data
             has_data = await self._check_register_has_data(register_definition, session)
@@ -3620,7 +3711,7 @@ class G2PRegisterService(BaseService):
         Get implementation class for a register based on its mnemonic.
         
         Args:
-            register_mnemonic: The register mnemonic (e.g., "Farmer", "Score")
+            register_mnemonic: The register mnemonic (e.g., "Individual", "Score")
             register_purpose: The register purpose (e.g., "CORE_TABLE", "REGISTER")
                           If None, will try extensions first, then core
             
@@ -3628,7 +3719,12 @@ class G2PRegisterService(BaseService):
             The SQLAlchemy model class for the register
         """
         _logger.info(f"Looking for implementation class for register_mnemonic='{register_mnemonic}' with purpose={register_purpose}")
-        
+        if register_purpose == RegisterPurposeEnum.ACTIVITY.value:
+            raise G2PRegistryException(
+                code=G2PRegistryErrorCodes.ACTIVITY_NOT_SUPPORTED_FOR_REGISTER.value[1],
+                message=f"{register_mnemonic} is an activity register; use the /activity endpoints",
+            )
+
         # If register_purpose is CORE_TABLE, look in core models first
         if register_purpose == RegisterPurposeEnum.CORE_TABLE.value:
             try:
@@ -3826,17 +3922,17 @@ class G2PRegisterService(BaseService):
         Get the internal_record_ids to query for history records by traversing 
         down the register hierarchy from subject to section.
         
-        Example: For Farmer (subject) → Lands → Crops (section)
-        - Given farmer's internal_record_id
-        - Returns all crop internal_record_ids belonging to that farmer
+        Example: For Individual (subject) → Lands → Crops (section)
+        - Given the individual's internal_record_id
+        - Returns all crop internal_record_ids belonging to that individual
         
         Kept as transitional fallback for history rows that predate
         subject_internal_record_id stamping.
         
         Args:
             section_register_id: The register ID of the section (e.g., Crops)
-            subject_internal_record_id: The subject record's internal_record_id (e.g., Farmer's ID)
-            subject_register_id: The subject register ID (e.g., Farmer register)
+            subject_internal_record_id: The subject record's internal_record_id (e.g., the individual's ID)
+            subject_register_id: The subject register ID (e.g., Individual register)
             session: Database session
             legacy_ids_cache: Optional request-scoped memo so multiple sections on the
                 same section_register reuse one live hierarchy walk.

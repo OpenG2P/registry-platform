@@ -1,0 +1,457 @@
+/*
+ * OpenG2P branding tokens.
+ *
+ * Colors and weighting per /Users/puneet/Documents/OpenG2P/repos/branding/guidelines.txt:
+ *   - Yellow  #F5BB1A  — generous (accent + primary action)
+ *   - Black   #061327  — generous (text + dark surfaces)
+ *   - Orange  #F07B1A  — medium
+ *   - Magenta #88498F  — less
+ *   - Grey    #C4C4C4  — wherever required
+ *   - Light grey #F6F6F6 — surfaces
+ *   - Blue    #2A477A  — rarely
+ *
+ * Font: Roboto throughout, matching the staff portal.
+ */
+
+:root {
+  --color-yellow: #f5bb1a;
+  --color-black: #061327;
+  --color-white: #ffffff;
+  --color-orange: #f07b1a;
+  --color-magenta: #88498f;
+  --color-grey: #c4c4c4;
+  --color-light-grey: #f6f6f6;
+  --color-blue: #2a477a;
+
+  --color-bg: var(--color-light-grey);
+  --color-surface: var(--color-white);
+  --color-text: var(--color-black);
+  --color-text-muted: #4a5568;
+  --color-border: var(--color-grey);
+  --color-accent: var(--color-yellow);
+  --color-accent-hover: #e0a800;
+  --color-danger: #c0392b;
+  --color-success: #27ae60;
+
+  /* next/font supplies --font-roboto from layout.tsx; the literal name is kept as
+     the next fallback so the tokens still resolve outside that scope. Headings
+     use the same face as body -- weight and size separate them, not a second
+     family, which is how the staff portal does it. */
+  --font-body: var(--font-roboto), "Roboto", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: var(--font-roboto), "Roboto", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --shadow-sm: 0 1px 2px rgba(6, 19, 39, 0.05);
+  --shadow-md: 0 4px 12px rgba(6, 19, 39, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
+  color: var(--color-black);
+  margin: 0 0 16px;
+}
+
+h1 {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+h2 {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+a {
+  color: var(--color-black);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--color-orange);
+}
+
+button {
+  font-family: var(--font-body);
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 0.15s ease;
+}
+
+/* Button-styled anchors (react-router Link with className="btn-primary"/.btn-secondary).
+   Keeps styling consistent whether the trigger is a <button> or an <a>. */
+.btn-primary,
+.btn-secondary {
+  display: inline-block;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-decoration: none;
+  line-height: 1.2;
+  border: none;
+  transition: background-color 0.15s ease;
+}
+
+.btn-primary {
+  background: var(--color-yellow);
+  color: var(--color-black);
+}
+
+.btn-primary:hover {
+  background: var(--color-accent-hover);
+  color: var(--color-black);
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--color-black);
+  border: 1px solid var(--color-border);
+}
+
+.btn-secondary:hover {
+  background: var(--color-light-grey);
+  color: var(--color-black);
+}
+
+/* Compact button used in table rows / inline actions (Open, Activate,
+   Retry, Deactivate, stage reorder). Smaller than .btn-primary/.btn-secondary.
+   Works on both <button> and <a class="icon-btn"> (react-router Link). */
+.icon-btn {
+  display: inline-block;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  padding: 4px 10px;
+  font-size: 13px;
+  font-family: var(--font-body);
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-align: center;
+  text-decoration: none;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--color-light-grey);
+  color: var(--color-text);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.icon-btn.danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.icon-btn.danger:hover:not(:disabled) {
+  background: rgba(192, 57, 43, 0.08);
+  color: var(--color-danger);
+}
+
+.icon-btn.success {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.icon-btn.success:hover:not(:disabled) {
+  background: rgba(39, 174, 96, 0.08);
+  color: var(--color-success);
+}
+
+.icon-btn.orange {
+  border-color: var(--color-orange);
+  color: var(--color-orange);
+}
+
+.icon-btn.orange:hover:not(:disabled) {
+  background: rgba(240, 123, 26, 0.08);
+  color: var(--color-orange);
+}
+/* Agent portal layout. Colours, fonts and spacing come from theme.css, which is
+   the shared OpenG2P palette — this file only lays the screen out. */
+
+.app {
+  min-height: 100vh;
+  background: var(--color-surface, #f7f7f8);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--color-black, #061327);
+  color: #fff;
+}
+
+.app-title {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.spacer { flex: 1; }
+
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.card-stack { display: flex; flex-direction: column; gap: 1rem; }
+
+.card {
+  background: #fff;
+  border: 1px solid rgba(6, 19, 39, 0.12);
+  border-radius: 8px;
+  padding: 1.1rem 1.25rem;
+}
+
+/* A stage the agent cannot act on yet is dimmed rather than hidden, so the whole
+   sequence stays visible and predictable. */
+.card[aria-disabled="true"] { opacity: 0.55; }
+
+.card h2 {
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  margin: 0 0 0.6rem;
+  color: var(--color-black, #061327);
+}
+
+.row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+input, select {
+  flex: 1 1 14rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(6, 19, 39, 0.25);
+  border-radius: 6px;
+  font: inherit;
+}
+
+button {
+  padding: 0.55rem 1rem;
+  border: none;
+  border-radius: 6px;
+  background: var(--color-yellow, #f5bb1a);
+  color: var(--color-black, #061327);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+button.link {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  padding: 0.25rem 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.75rem 0 0;
+}
+.facts dt { color: rgba(6, 19, 39, 0.6); }
+.facts dd { margin: 0; font-weight: 500; }
+
+.muted { color: rgba(6, 19, 39, 0.6); }
+.ok { color: #1a7f451; color: #146c43; }
+.pending { color: var(--color-orange, #f07b1a); }
+.error {
+  color: #b02a37;
+  background: #fdf1f2;
+  border: 1px solid #f3c2c7;
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+}
+
+/* ── Landing page: one card per task the agent can perform ──────────────── */
+.page-title {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin: 0 0 1.25rem;
+}
+
+.task-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+a.task-card:hover,
+a.task-card:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+
+.task-card-icon {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.task-card-title {
+  font-weight: 600;
+}
+
+.task-card-desc {
+  color: var(--color-grey);
+  font-size: 0.9rem;
+}
+
+/* A task the agent cannot perform: shown, but plainly inert. */
+.task-card-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.breadcrumb {
+  margin-bottom: 0.9rem;
+  font-size: 0.9rem;
+}
+
+.breadcrumb a {
+  color: var(--color-grey);
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+/* ── Verification screen ─────────────────────────────────────────────────── */
+.dropzone {
+  border: 2px dashed var(--color-border);
+  border-radius: 10px;
+  padding: 2rem 1.25rem;
+  text-align: center;
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dropzone:hover,
+.dropzone.is-dragging {
+  border-color: var(--color-accent);
+}
+
+.dropzone input[type='file'] {
+  display: none;
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1rem 1.25rem;
+  border-radius: 10px;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.verdict-ok {
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  border: 1px solid var(--color-success);
+  color: var(--color-success);
+}
+
+.verdict-bad {
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
+}
+
+.verdict-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+/* ── Wallet handover: the offer the citizen scans ──────────────────────────── */
+
+.offer {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+/* White plate behind the code: a QR read off a screen at an angle needs the
+   quiet zone kept, and the surface colour changes between themes. */
+.offer-qr {
+  display: block;
+  margin: 0.5rem auto;
+  background: #fff;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  image-rendering: pixelated;
+}
+
+/* The transaction code is read ALOUD. Large enough to be read at a glance
+   without leaning toward the screen, and visually separated from the QR so it
+   does not look like part of it. */
+.offer-code {
+  margin-top: 0.75rem;
+  font-size: 1.05rem;
+}
+
+.offer-code strong {
+  font-family: var(--font-body);
+  font-size: 1.6rem;
+  letter-spacing: 0.22em;
+  display: inline-block;
+  margin-left: 0.35rem;
+}

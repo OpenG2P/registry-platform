@@ -17,9 +17,18 @@ from .enum import (
     InputMechanismTypeEnum,
     AwePolicyScopeEnum,
     DocumentBucket,
+    ActivityStatusEnum,
+    ActivityVerificationStatusEnum,
+    ActivityContextStatusEnum,
+    ActivityChannelEnum,
+    ActivityOutboxEventEnum,
+    ReferenceKindEnum,
+    ReferenceValidationModeEnum,
     DocumentHistoryEventTypeEnum,
     ExportFormatEnum,
     ExportSelectionModeEnum,
+    DataScopeStatusEnum,
+    DataScopeSourceEnum,
 )
 SubmissionSourceEnum = ChangeRequestSourceEnum
 from .data_models import DataModel
@@ -111,3 +120,26 @@ from .g2p_register_score_history import G2PRegisterScoreHistory
 from .g2p_registrant_authentication_provider import G2PRegistrantAuthenticationProvider
 from .g2p_registrant_authentication import G2PRegistrantAuthentication, AuthenticationStatusEnum
 from .g2p_register_authentication import G2PRegisterAuthentication
+
+from .g2p_vc_issuance import G2PVcIssuance, VcIssuanceStatusEnum
+
+from .g2p_activity import (
+    G2PActivity,
+    G2PActivityType,
+    G2PActivityContext,
+    G2PActivityPeriodLock,
+    G2PActivityIdempotencyKey,
+    G2PActivityOutbox,
+    G2PActivityTemporaryReference,
+    G2PActivityIndicator,
+    G2PActivityProjection,
+    G2PActivityOdkForm,
+    G2PActivityOdkFailure,
+    G2PActivityTypeSchema,
+    G2PActivityEnrichment,
+    G2PActivityAggregate,
+    G2PActivityAggregateHistory,
+    G2PActivityParticipant,
+)
+
+from .g2p_data_scope import G2PDataScope, G2PDataScopeVersion

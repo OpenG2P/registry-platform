@@ -372,6 +372,41 @@
       "permission_mnemonic": "register:authenticate",
       "permission_description": "register:authenticate",
       "active": true
+    },
+    {
+      "permission_mnemonic": "register:issue_credential",
+      "permission_description": "Issue a verifiable credential to an authenticated beneficiary",
+      "active": true
+    },
+    {
+      "permission_mnemonic": "register:verify_credential",
+      "permission_description": "Verify a credential presented by a citizen",
+      "active": true
+    },
+    {
+      "permission_mnemonic": "activity:view",
+      "permission_description": "View activity registers, activities, timelines, work lists and indicators",
+      "active": true
+    },
+    {
+      "permission_mnemonic": "activity:create",
+      "permission_description": "Record activities (single and batch)",
+      "active": true
+    },
+    {
+      "permission_mnemonic": "activity:correct",
+      "permission_description": "Supersede or void activities, open/close/reopen activity contexts",
+      "active": true
+    },
+    {
+      "permission_mnemonic": "activity:verify",
+      "permission_description": "Verify or reject activities awaiting verification",
+      "active": true
+    },
+    {
+      "permission_mnemonic": "activity:configure",
+      "permission_description": "Lock/unlock periods, resolve temporary references, rebuild projections",
+      "active": true
     }
   ],
   "roles": [
@@ -382,7 +417,9 @@
       "permissions": [
         "intakeFormDefinition:view",
         "intakeSubmission:edit",
-        "intakeSubmission:view"
+        "intakeSubmission:view",
+        "activity:view",
+        "activity:create"
       ]
     },
     {
@@ -394,7 +431,9 @@
         "intakeSubmission:approve",
         "intakeSubmission:view",
         "verificationIntakeForm:create",
-        "verificationIntakeForm:view"
+        "verificationIntakeForm:view",
+        "activity:view",
+        "activity:verify"
       ]
     },
     {
@@ -410,7 +449,10 @@
         "registerDefinition:view",
         "registerHistory:view",
         "registerSection:view",
-        "registerTab:view"
+        "registerTab:view",
+        "activity:view",
+        "activity:create",
+        "activity:correct"
       ]
     },
     {
@@ -426,7 +468,9 @@
         "registerSection:view",
         "registerTab:view",
         "verificationChangeRequest:create",
-        "verificationChangeRequest:view"
+        "verificationChangeRequest:view",
+        "activity:view",
+        "activity:verify"
       ]
     },
     {
@@ -443,7 +487,11 @@
         "registerScore:view",
         "registerSection:view",
         "registerTab:view",
-        "verificationChangeRequest:view"
+        "verificationChangeRequest:view",
+        "activity:view",
+        "activity:create",
+        "activity:correct",
+        "activity:verify"
       ]
     },
     {
@@ -478,7 +526,9 @@
         "verificationChangeRequest:create",
         "verificationChangeRequest:view",
         "verificationIntakeForm:create",
-        "verificationIntakeForm:view"
+        "verificationIntakeForm:view",
+        "activity:view",
+        "activity:configure"
       ]
     },
     {
@@ -633,7 +683,28 @@
         "verificationChangeRequest:create",
         "verificationChangeRequest:view",
         "verificationIntakeForm:create",
-        "verificationIntakeForm:view"
+        "verificationIntakeForm:view",
+        "activity:view",
+        "activity:create",
+        "activity:correct",
+        "activity:verify",
+        "activity:configure"
+      ]
+    },
+    {
+      "role_mnemonic": "register:issue_credential",
+      "role_description": "Field agent who may issue verifiable credentials. Granted in the Keycloak `agent` realm, not to staff.",
+      "active": true,
+      "permissions": [
+        "register:issue_credential"
+      ]
+    },
+    {
+      "role_mnemonic": "register:verify_credential",
+      "role_description": "Field agent who may check a presented credential. Separate from issuing one.",
+      "active": true,
+      "permissions": [
+        "register:verify_credential"
       ]
     }
   ]

@@ -7,30 +7,39 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from openg2p_registry_core.errors import G2PRegistryException
-from openg2p_registry_core.helpers import AweHelper
-from openg2p_registry_core.helpers.master_data import MasterDataClient
-from openg2p_registry_core.services.g2p_awe_integration_service import (
-    G2PAweIntegrationService,
-)
-from openg2p_registry_core.services.g2p_awe_policy_configuration_service import (
-    G2PAwePolicyConfigurationService,
-)
+
+
+def _imports():
+    """Imported when a test runs, not at collection: other test modules put
+    stand-ins into sys.modules while they are collected."""
+    from openg2p_registry_core.errors import G2PRegistryException
+    from openg2p_registry_core.helpers import AweHelper, master_data_client
+    from openg2p_registry_core.services.g2p_awe_integration_service import G2PAweIntegrationService
+    from openg2p_registry_core.services.g2p_awe_policy_configuration_service import (
+        G2PAwePolicyConfigurationService,
+    )
+
+    return (G2PRegistryException, AweHelper, master_data_client, G2PAweIntegrationService,
+            G2PAwePolicyConfigurationService)
 
 
 @pytest.mark.asyncio
 async def test_resolve_service_bearer_uses_master_data_client():
+    (G2PRegistryException, AweHelper, master_data_client, G2PAweIntegrationService,
+     G2PAwePolicyConfigurationService) = _imports()
     service = G2PAweIntegrationService.__new__(G2PAweIntegrationService)
     fake_client = MagicMock()
     fake_client.get_staff_access_token = AsyncMock(return_value="svc-tok")
 
-    with patch.object(MasterDataClient, "get_component", return_value=fake_client):
+    with patch.object(master_data_client, "get_master_data_client", return_value=fake_client):
         assert await service._resolve_service_bearer_token() == "svc-tok"
     fake_client.get_staff_access_token.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_start_change_request_skips_awe_when_flag_and_token_missing():
+    (G2PRegistryException, AweHelper, master_data_client, G2PAweIntegrationService,
+     G2PAwePolicyConfigurationService) = _imports()
     service = G2PAweIntegrationService.__new__(G2PAweIntegrationService)
     service._awe_enabled = MagicMock(return_value=True)  # type: ignore[method-assign]
     service._resolve_service_bearer_token = AsyncMock(return_value=None)  # type: ignore[method-assign]
@@ -77,6 +86,8 @@ async def test_start_change_request_skips_awe_when_flag_and_token_missing():
 
 @pytest.mark.asyncio
 async def test_start_change_request_raises_when_token_missing_by_default():
+    (G2PRegistryException, AweHelper, master_data_client, G2PAweIntegrationService,
+     G2PAwePolicyConfigurationService) = _imports()
     service = G2PAweIntegrationService.__new__(G2PAweIntegrationService)
     service._awe_enabled = MagicMock(return_value=True)  # type: ignore[method-assign]
 

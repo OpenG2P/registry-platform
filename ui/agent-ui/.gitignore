@@ -1,0 +1,8 @@
+# Dependencies and build output. The image builds both from source
+# (npm install + next build), so neither belongs in the repo.
+/node_modules
+*.tsbuildinfo
+
+# Next.js
+.next/
+next-env.d.ts

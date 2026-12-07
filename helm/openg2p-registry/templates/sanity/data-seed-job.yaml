@@ -1,6 +1,6 @@
 {{- if and .Values.sanity.enabled .Values.sanity.runE2e -}}
 # Deploy-time seeding of the sanity e2e's OWN test data:
-#   * the sanity farmer, injected straight into the registry DB. Injected rather
+#   * the sanity record, injected straight into the registry DB. Injected rather
 #     than reused from the sample data so the e2e also passes on installs with
 #     dbSeed.loadSampleData=false; injected by SQL rather than an API because
 #     every staff-portal-api register write is a change request, and the DCI
@@ -12,7 +12,7 @@
 #     (additively — the shipped demo-user rules are left alone), so the
 #     change-request e2e can clear each stage.
 #
-# Runs after pm-seed/cm-seed and before the test Job. Best-effort: a failure is
+# Runs after pm-seed and before the test Job. Best-effort: a failure is
 # logged but does NOT block the deploy — the e2e gates and skips gracefully.
 # Nothing is deleted afterwards; the fixtures are left in place for inspection
 # (see sanity/fixtures.py for the teardown predicates).

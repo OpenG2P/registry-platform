@@ -84,6 +84,7 @@ async def publish_dci_search(
     scopes_by_ref,
     correlation_id: str,
     websub_topic: str,
+    subjects_by_ref=None,
 ) -> None:
     helper = DciRequestResponseHelper()
     try:
@@ -92,6 +93,7 @@ async def publish_dci_search(
             envelope.header,
             envelope.message,
             consent_scopes_by_ref=scopes_by_ref,
+            consent_subjects_by_ref=subjects_by_ref,
         )
         callback = helper.construct_on_search_response(items, envelope, correlation_id)
     except Exception as error:

@@ -1,5 +1,14 @@
 global:
-  registryHostname: '{{ .Release.Name }}.{{ .Release.Namespace }}.openg2p.org'
+  # THE single source of truth for every public hostname in this chart. Override
+  # it once at install and everything below follows -- nothing should spell out a
+  # domain of its own, or changing environment means hunting a dozen values and
+  # missing one.
+  #
+  # Matches the commons-services convention, so a stack installed with the same
+  # baseDomain lines up across charts.
+  baseDomain: '{{ .Release.Namespace }}.openg2p.org'
+
+  registryHostname: '{{ .Release.Name }}.{{ tpl .Values.global.baseDomain $ }}'
 
   # Database
   postgresqlHost: commons-postgresql
@@ -10,36 +19,46 @@ global:
   registryDBSecret: '{{ .Release.Name }}'
   registryDBUserPasswordKey: '{{ .Release.Name }}-db-user'
 
-  # Master Data DB credentials — used by the registry db-seed Job when it
-  # loads geo into the Master Data database. Runtime registry pods talk to
-  # Master Data over HTTP (masterDataApiUrl), not this database.
+  # Master Data DB credentials — used ONLY when masterDataReadMode is 'db' (the
+  # rollback to direct reads of MDS's database); in 'api' mode (the default) the
+  # services get no MDS database settings at all, and the db-seed Job never
+  # does (seed scripts read Master Data through its API). Must match the
+  # openg2p-commons-services chart (release `commons-services`). Commons uses
+  # plain DB names (no release-name prefix) since only one Master Data instance
+  # is expected per environment.
   masterDataDB: 'master_data'
   masterDataDBPort: 5432
   masterDataDBUser: 'master_data_user'
-  masterDataDBSecret: 'master-data-db-user'
-  masterDataDBUserPasswordKey: 'master-data-db-user-password'
+  # Must be 'master-data-db', NOT 'master-data': keycloak-init names its
+  # client-secret Secret after the clientId, and a 'master-data' Keycloak client
+  # exists. Both templates create-if-absent with resource-policy keep, so
+  # whichever ran first won and the other silently skipped — leaving a Secret
+  # holding only client_secret. Every consumer then failed to start with
+  # "couldn't find key master-data-db-user in Secret master-data".
+  # commons-services renamed it; this must match.
+  masterDataDBSecret: 'master-data-db'
+  masterDataDBUserPasswordKey: 'master-data-db-user'
 
   # Redis
   redisInstallationName: '{{ .Release.Name }}-redis-master'
 
-  # MinIO — commons-minio: root-user/root-password + readonly-user/readonly-password
+  # Object store: the commons Garage (S3-compatible; it replaced MinIO). The
+  # value names keep their historical `minio*` spelling. Credentials come from
+  # the `commons-minio` Secret, which the commons Garage init job writes
+  # (root-user/root-password read-write, readonly-user/readonly-password).
   minioSecret: commons-minio
   minioAccessKey: root-user
   minioSecretKey: root-password
   minioReadonlyAccessKey: readonly-user
   minioReadonlySecretKey: readonly-password
-  # External S3 API host for Garage/MinIO. Must be reachable from end-user
-  # browsers because the registry generates pre-signed URLs that browsers
-  # open directly. Host only — no scheme, path, or trailing slash (MinIO SDK
-  # rejects those). Scheme is controlled by minioSecure below.
-  # Commons Garage VS is typically `garage.<namespace>.openg2p.org`.
-  # Override in questions.yaml / Rancher / values if your cluster differs.
-  # Do NOT use the in-cluster host `commons-garage:3900` here — that produces
-  # presigned URLs browsers cannot open.
-  minioHost: 'garage.{{ .Release.Namespace }}.openg2p.org'
-  # MinIO buckets — hard-set to match DocumentBucket enum values used by
-  # the platform document handler (physical bucket name == enum value).
-  # Catalog rows store bucket as 'templates' / 'documents' / 'default'.
+  # S3 API endpoint, host:port without scheme. Garage is reached in-cluster
+  # (it has no UI and no public route). Pre-signed document URLs are signed for
+  # this same host, so they resolve only inside the cluster.
+  minioHost: 'commons-garage:3900'
+  # Buckets — hard-set to match DocumentBucket enum values used by the
+  # platform document handler (physical bucket name == enum value). The
+  # handler also uses 'import-files' and 'export-files'. All five must exist in
+  # Garage (the commons Garage init job creates them).
   defaultBucketName: 'default'
   templateBucketName: 'templates'
   # Registrant photos / record images land in the documents bucket and are
@@ -47,16 +66,104 @@ global:
   # is variant-specific (upload_images.py ships in a variant's db-seed image, not
   # this one) because the images belong to that variant's sample records.
   documentsBucketName: 'documents'
-  minioSecure: true
+  # In-cluster Garage speaks plain HTTP.
+  minioSecure: false
 
   # Security & Authentication
   keymanagerInstallationName: commons-services-keymanager
-  keycloakBaseUrl: 'https://keycloak.{{ .Release.Namespace }}.openg2p.org'
+  keycloakBaseUrl: 'https://keycloak.{{ tpl .Values.global.baseDomain $ }}'
   # Single shared `staff` realm per namespace — all registry releases (and
   # other apps like AWE) authenticate against the same realm; each release
   # gets its OWN client (clientId below) inside that shared realm.
   keycloakRealm: 'staff'
   keycloakIssuerUrl: '{{ tpl .Values.global.keycloakBaseUrl $ }}/realms/{{ tpl .Values.global.keycloakRealm $ }}'
+
+  # ── Agents (VC issuance) ────────────────────────────────────────────────
+  # Agents are NOT staff. They live in their own realm with their own client,
+  # so a staff token carries no rights on the Agent Portal API and vice versa.
+  # Only read when agentPortalApi.enabled is true.
+  # Public host of the agent portal. A plain '<release>-agent.<ns>', without the
+  # '-api' suffix the APIs' hostnames carry: this is the host a field agent
+  # types, and it must also be a registered redirect URI on the Keycloak agent
+  # clients below.
+  agentPortalHostname: '{{ .Release.Name }}-agent.{{ tpl .Values.global.baseDomain $ }}'
+  # Public URL of iam-agent-portal-api. It is the OIDC confidential client for
+  # the agent realm: the agent UI's BFF sends the browser here to start
+  # authentication, and Keycloak returns here to have the session established.
+  # Distinct from iamPublicUrl, which serves the STAFF realm's provider.
+  agentIamPublicUrl: 'https://agent-iam.{{ tpl .Values.global.baseDomain $ }}'
+  agentKeycloakRealm: 'agent'
+  # Confidential client agents log in through, and whose ROLES carry the
+  # issuance permission. Must match the IAM chart's IAM_AGENT_KEYCLOAK_CLIENT_ID
+  # and its agent login provider, or an agent authorised at login would be
+  # unauthorised here.
+  # The agent realm's confidential client. NOT release-prefixed: it is shared,
+  # created by commons-services alongside the realm (like staff-portal), and
+  # iam-agent-portal-api looks up its secret by exactly this name. The agent's
+  # token is minted for it, so resource_access carries the issuance role here.
+  agentKeycloakClientId: 'agent-portal'
+  # Where the agent portal resolves ROLES -> PERMISSIONS, via
+  # /user-access/get_permissions_for_roles.
+  #
+  # This is the IAM *staff* portal API, not iam-agent-portal-api, which is
+  # easy to get wrong: agents LOG IN against the agent API, but only the staff
+  # API exposes the user-access endpoints — roles and permissions are held
+  # once, for all audiences. Pointing this at the agent API 404s, and the
+  # middleware turns that into a blanket 403 on every issuance call.
+  #
+  # Empty means "use global.iamServiceUrl"; set it only if user-access is
+  # served from somewhere else.
+  agentAuthProviderApiUrl: ''
+
+  # ── Inji Certify (the credential issuer) ────────────────────────────────
+  # One shared Certify per environment, installed with the commons layer. It is
+  # reached in-cluster only. Empty audience falls back to the base URL.
+  # Where we CALL Certify: its in-cluster Service. Certify ships as part of
+  # commons-services (subchart alias openg2p-inji-certify), whose release name is
+  # pinned to 'commons-services', so the Service is
+  # commons-services-inji-certify. Override if Certify is installed standalone,
+  # and use the FQDN (<service>.<namespace>.svc.cluster.local) across namespaces.
+  certifyBaseUrl: 'http://commons-services-inji-certify/v1/certify'
+  # What Certify expects INSIDE the proof JWT — a different thing from the base
+  # URL above. It must appear in Certify's mosip.certify.authn.allowed-audiences,
+  # which Certify derives from its PUBLIC domain, not its Service name. Keep this
+  # in step with global.certifyHostname on the commons side.
+  # Public hostname of Certify. Keep it equal to the commons side's
+  # global.certifyHostname — it is what Certify derives its accepted audience
+  # from, and (as did:web:<hostname>) its issuer DID.
+  certifyHostname: 'certify.{{ tpl .Values.global.baseDomain $ }}'
+  # Audience of the OpenID4VCI proof JWT. This is Certify's ISSUER IDENTIFIER --
+  # the bare origin, NOT the credential endpoint. Certify validates it with
+  # nimbus and rejects anything else:
+  #   JWT aud claim has value [https://<host>/v1/certify/issuance/credential],
+  #   must be [https://<host>]
+  # which surfaces to the agent only as "invalid_proof ... proof jwt parsing",
+  # after the beneficiary has already authenticated.
+  #
+  # Derived from the hostname rather than spelled out, so a deployment on another
+  # domain changes ONE value instead of editing a URL with the domain buried in
+  # it. Override directly only if Certify's allowed-audiences was customised.
+  certifyAudience: 'https://{{ tpl .Values.global.certifyHostname $ }}'
+
+  # The issuer every credential is signed under. ENVIRONMENT-level: one issuing
+  # authority per environment, whose keypair Certify's keymanager generates on
+  # first boot. `did` MUST equal the DID set at Certify install
+  # (commons-services global.vcIssuerDid) — modules reference this issuer, they
+  # do not define one. Key alias/algo match Certify's key-alias mapper.
+  vcIssuer:
+    # Defaults to the SAME derivation the Certify chart uses for its own issuer
+    # (commons global.vcIssuerDid = did:web:<certifyHostname>), so a default
+    # install agrees with the issuer that will actually sign. Set explicitly only
+    # if Certify was installed with a different DID.
+    #
+    # Deliberately not left empty: issuance is on by default in a manifestation
+    # that ships a vcDefinition, and the register Job below refuses to run
+    # without a DID -- an empty default failed the whole install.
+    did: 'did:web:{{ tpl .Values.global.certifyHostname $ }}'
+    keyManagerAppId: CERTIFY_VC_SIGN_ED25519
+    keyManagerRefId: ED25519_SIGN
+    signatureAlgo: EdDSA
+    signatureCryptoSuite: Ed25519Signature2020
 
   registryKeymanagerAuthEnabled: false
   # Per-release keymanager app id (uppercased Release.Name) so signature
@@ -71,18 +178,19 @@ global:
   # and enforces consent by calling the Consent Manager /validate before
   # returning data — clamping the response to the effective data scopes.
   #
-  # Two INDEPENDENT kill-switches over real PII egress, defaulted OFF so
-  # partners such as PBMS can search without signing or consent. Turn both ON
-  # for production, once Partner Management and the Consent Manager are wired.
+  # Two INDEPENDENT kill-switches over real PII egress, defaulted ON to FAIL
+  # CLOSED — matching the registry platform's own defaults.
   #
-  #   partnerSignatureValidationEnabled -> verify the DCI envelope signature
-  #                                        against the partner's key in Partner
-  #                                        Management.
+  #   partnerSignatureValidationEnabled -> verify the partner's signature on
+  #                                        every partner API call (DCI search,
+  #                                        /ingest_data, activity append/correct,
+  #                                        POST /partner/data_scopes) against its
+  #                                        key in Partner Management.
   #   consentEnforcementEnabled         -> call the Consent Manager /validate for
   #                                        the request's consent object, and clamp
   #                                        returned fields to the consented scopes.
   #
-  # While either is OFF:
+  # Turning either OFF is a deliberate, auditable choice, not a default:
   #   * with signature validation off, the `signature` field is still required
   #     but NEVER inspected — any string passes;
   #   * with consent enforcement off, the Consent Manager is never called and
@@ -97,9 +205,20 @@ global:
   # requests until it is. Note the sanity e2e cannot meaningfully test data
   # sharing with these off (it skips those assertions), but the e2e is itself
   # off by default (sanity.runE2e), so a disabled install is unaffected.
-  partnerSignatureValidationEnabled: false
-  consentEnforcementEnabled: false
-  # Partner-key crypto backend: partner-mgmt | keymanager | local
+  partnerSignatureValidationEnabled: true
+  consentEnforcementEnabled: true
+  # GET /partner/data_scopes is the only unsigned partner API read: the data
+  # scope catalogue (scope IDs, labels and field names; never data). On by
+  # default so Partner Management, which has no signing key, can offer the
+  # scopes as a checklist when policies are written; partners can use it or the
+  # signed POST. Anyone who can reach the partner API can then list the scopes.
+  # Turn off to keep field names private: partners use the signed POST, and PM
+  # falls back to free text.
+  partnerDataScopesPublicGetEnabled: true
+  # Partner-key crypto backend: partner-mgmt | keymanager | local. Not in the
+  # Rancher form: partner-mgmt is the only production choice. 'keymanager' (the
+  # standalone MOSIP Keymanager, global.keymanagerInstallationName) is legacy;
+  # 'local' is for tests.
   registryCryptoBackend: partner-mgmt
   # Partner Management partner-api — source of partner public keys. PM is now
   # part of commons-services (service name commons-services-pm-*), matching the
@@ -112,13 +231,23 @@ global:
   # WebsubHelper adds that. Same namespace as this registry.
   websubBaseUrl: 'http://commons-services-websub'
   consentManagerTimeoutSeconds: 5
-  # Used only by the sanity e2e (to seed the shared test partner):
-  #  * PM staff-portal-api (onboard + approve the partner key)
-  #  * CM staff-portal-api (create the partner binding + policy)
-  #  * the CM Keycloak client that holds the CONSENT_MANAGER_ADMIN role
+  # This registry's data-controller ID, sent with every CM /validate so CM uses
+  # this registry's grant in a consent covering several registries, and the
+  # data_controller of partners' access policies in Partner Management. Defaults
+  # to the registry variant (global.registryVariant). Also the namespace of this
+  # registry's data scope IDs (<controller>.<name>, e.g.
+  # farmer-registry.fr_farmer_land), which consents and PM policies name.
+  consentDataController: '{{ .Values.global.registryVariant }}'
+  # A partner may search without a consent: the registry then asks its CM for
+  # the consent it holds for the partner and the subject searched (an
+  # idtype-value search's id_type and id_value). The CM matches subject ID
+  # types exactly, so map the search's identifier type to the consent's subject
+  # ID type here, e.g. {"UIN": "FAYDA_FAN"}. A type not listed is sent as is.
+  consentSubjectIdTypes: {}
+  # PM staff-portal-api. Used by the sanity e2e to seed the shared test partner
+  # (onboard + approve its key and its access policy for this registry), and by
+  # the registry's own PM admin calls.
   partnerManagementAdminApiUrl: 'http://commons-services-pm-staff-portal-api'
-  consentManagerStaffUrl: 'http://commons-services-cm-api'
-  consentManagerAuthClientId: 'consent-manager'
   # Keycloak client the sanity seed authenticates AS to call PM's admin API — it
   # holds PM's `partner_manager` role. PM provisions it as `<pm-release>-staff-portal`
   # with its secret in a Secret of the same name (key client_secret). In the
@@ -143,14 +272,17 @@ global:
   notificationEnabled: true
   notificationProvider: novu
   notificationProviderUrl: 'http://commons-novu-api:3000'
+  # Longest wait for Novu per send. Staff requests wait for the send, so a
+  # hung Novu delays them by up to this much; a failed send is only logged.
+  notificationProviderTimeoutMs: 3000
   notificationApiKeySecret: 'commons-novu'
   notificationApiKeySecretKey: 'api-key'
   # HMAC key on the same secret. Commons-base Novu secret key novu-secret-key.
   notificationHmacSecretKey: novu-secret-key
   # Public hosts. Same names as commons-base global.novuApiHostname / novuWsHostname.
   # Staff UI uses the https URLs below; staff-api and celery keep the in-cluster URL.
-  notificationApiHostname: 'novu-api.{{ .Release.Namespace }}.openg2p.org'
-  notificationWsHostname: 'novu-ws.{{ .Release.Namespace }}.openg2p.org'
+  notificationApiHostname: 'novu-api.{{ tpl .Values.global.baseDomain $ }}'
+  notificationWsHostname: 'novu-ws.{{ tpl .Values.global.baseDomain $ }}'
   notificationBackendUrl: 'https://{{ tpl .Values.global.notificationApiHostname $ }}'
   notificationWebsocketUrl: 'https://{{ tpl .Values.global.notificationWsHostname $ }}'
   # Novu environment application identifier for the in-app inbox. The Novu chart
@@ -174,10 +306,33 @@ global:
 
   # Master Data API internal URL
   masterDataApiUrl: 'http://commons-services-master-data-api'
+  # How the registry's backend reads Master Data (code lists, geography, sample
+  # people):
+  #   api — through MDS's catalogue API (the default): versioned reads, cached by
+  #         version, refreshed from MDS's change feed, last good data served when
+  #         MDS is briefly unreachable; each activity records the list and
+  #         geography versions its references were checked against;
+  #   db  — the old direct reads of MDS's database (masterDataDB* above). A
+  #         rollback switch; it records no versions.
+  # The *_MASTER_DATA_DB_* env vars below are rendered into the pods only in db
+  # mode (see the *.envVars helpers in templates/_helpers.tpl).
+  masterDataReadMode: 'api'
+  # Pin every Master Data read to a catalogue release (e.g. '2027.1'): all lists
+  # and the geography at the versions the release pins. Empty reads the latest
+  # published versions. A list the release does not pin is read at its latest.
+  catalogueRelease: ''
+  # Server-to-server calls to MDS authenticate with Keycloak's client-credentials
+  # grant as this registry's own confidential client (authClientId, secret in
+  # authClientSecret) — also from the Celery worker, which has no user. The
+  # token must come from the PUBLIC issuer URL: MDS (iam-core) matches the
+  # token's `iss` against the staff realm's login provider, which is registered
+  # under keycloakBaseUrl.
+  masterDataTokenUrl: '{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/token'
 
   # ID Generator
-  # Public hostname (used by browser/external callers via Istio VirtualService).
-  idGeneratorHostname: 'idgenerator-{{ .Release.Name }}.{{ .Release.Namespace }}.openg2p.org'
+  # Public hostname (used by browser/external callers via Istio VirtualService):
+  # <release>-idgenerator-api.<Base Domain>, like the registry's other APIs.
+  idGeneratorHostname: '{{ include "openg2p-registry.apiHostname" (dict "name" "idgenerator" "context" $) }}'
   idGeneratorApiUrl: 'https://{{ tpl .Values.global.idGeneratorHostname $ }}/v1'
   # Internal cluster URL — used by sibling pods (e.g. celery-worker) to reach
   # the ID Generator without hopping through the ingress gateway. The K8s
@@ -196,6 +351,10 @@ global:
   # lack AuditMiddleware simply ignore the env vars — no error.
   auditEnabled: true
   auditManagerUrl: 'http://commons-services-auditmanager:80'
+  # Each API sends its events with the source /openg2p/<release>-<api>, e.g.
+  # /openg2p/fr-staff-portal-api and /openg2p/agents-staff-portal-api, so the
+  # registries sharing one Audit Manager are told apart. (The images' default,
+  # /openg2p/registry-staff-portal-api, is the same for every registry.)
   # Set to false to skip auditing of rejected anonymous calls (401/403
   # without a populated principal). Default true captures attempted
   # unauthorized access for security review.
@@ -215,7 +374,7 @@ global:
   # same namespace, so this registry can read it.
   # ---------------------------------------------------------------------------
   # Shared AWE hostname (matches commons-services' awe.<baseDomain>).
-  aweHostname: 'awe.{{ .Release.Namespace }}.openg2p.org'
+  aweHostname: 'awe.{{ tpl .Values.global.baseDomain $ }}'
   aweDB: awe
   aweDBPort: 5432
   aweDBUser: awe_user
@@ -233,8 +392,8 @@ global:
   aweCallbackSecretId: '{{ .Release.Name }}'
   # Full staff-portal webhook URL stored in AWE callback_secret.caller_service
   # and passed to the registry as REGISTRY_STAFF_PORTAL_API_AWE_DEFAULT_CALLBACK_URL.
-  # e.g. https://staff-ofr.nsr.openg2p.org/awe/webhooks/decision
-  aweDefaultCallbackUrl: 'https://staff-{{ tpl .Values.global.registryHostname $ }}/awe/webhooks/decision'
+  # e.g. https://ofr-staff-api.nsr.openg2p.org/awe/webhooks/decision
+  aweDefaultCallbackUrl: 'https://{{ include "openg2p-registry.apiHostname" (dict "name" "staff" "context" $) }}/awe/webhooks/decision'
   aweHttpTimeoutSeconds: 30
   aweWebhookTimestampToleranceSeconds: 300
 
@@ -251,20 +410,29 @@ global:
   # NOTE: despite the name, this is the initial Keycloak password for the seeded
   # demo staff users below (keycloak-init), not an AWE resource. Kept here.
   aweApproverUserPassword: 'pass'
+  # Password for the demo `agent` user in the Keycloak `agent` realm.
+  # Demo credential — change it for anything but a trial environment.
+  agentUserPassword: 'agent'
   # Helm release that hosts the shared AWE — its Service is <aweReleaseName>-awe.
   # Used by db-seed to wait for the AWE API before seeding the callback secret.
   aweReleaseName: commons-services
 
   # Registry Connector (optional subchart; see registryConnector.enabled).
   # Passed via Helm global merge — do not nest a second global under registryConnector.
-  # Override connectorHostname / partnerApiService per install (partner service is
-  # typically <release>-partner-api).
-  connectorHostname: connector.qa.openg2p.org
+  # connectorHostname and partnerApiService are templates (the connector chart
+  # expands them): <release>-connector.<domain>, beside the registry's API
+  # hostnames (<release>-partner-api.<domain>), and this release's partner API
+  # Service.
+  connectorHostname: '{{ regexReplaceAll "^([^.]+)" (tpl .Values.global.registryHostname $) "${1}-connector" }}'
   postgresqlPort: 5432
-  redisHost: commons-redis-master
+  # The connector's Celery broker: this registry's own Redis (redisInstallationName,
+  # <release>-redis-master; the connector chart expands the template), DB 1. The
+  # registry's own Celery uses DB 0 of it. Each registry has its own Redis, so
+  # connectors of different registries never share a queue.
+  redisHost: '{{ tpl .Values.global.redisInstallationName $ }}'
   redisPort: 6379
   redisDb: 1
-  partnerApiService: registry-partner-api
+  partnerApiService: '{{ .Release.Name }}-partner-api'
 
 # Logging is handled cluster-wide by OpenTelemetry + Grafana Loki (deployed by
 # the platform's infra automation). The OTel agent DaemonSet tails every pod's
@@ -275,46 +443,103 @@ global:
 # from openg2p-registry-gen2-extensions.
 dbSeed:
   enabled: true
-  # LEGACY. Loads a five-level country->village hierarchy into the master_data DB
-  # from openg2p-data/geo/geo.csv, keyed by slug-paths like
-  # "kamuntu/kilima/karamu/uzima/billyu".
-  #
-  # Off, and it should stay off. Master Data seeds its own geography from a
-  # country pack now (geoSeed.countryPack there), keyed by P-code — so turning
-  # this on writes a SECOND hierarchy over the first, in a different id space and
-  # with a fixed depth of five levels that only describes Kamuntu. Ethiopia has
-  # four, ending at woreda.
-  #
-  # It is no longer needed for sample data either: load_sample_data.py reads the
-  # hierarchy and the sample people from Master Data directly, whatever country
-  # and however many levels it holds.
-  #
-  # Kept only for a deployment that still has no Master Data country pack.
-  loadGeoData: false
-  # Match the register's geo dropdowns to the hierarchy Master Data holds.
-  # An extension's UI metadata names its levels and fixes their number; a
-  # country whose pack disagrees gets dropdowns that silently return nothing.
-  # Off by default so an existing deployment keeps the metadata it shipped.
-  syncGeoWidgets: false
-  # Load sample/demo data into the registry (disabled by default).
-  # Farmer's db-seed image does this through the intake-form API (household
-  # first, then farmer with that household, land before crop/livestock/inputs)
-  # and AWE-approves as alex.carter then nina.patel.
+  # Load sample/demo data into the registry (disabled by default)
   loadSampleData: false
+  # Demo staff users, created in the staff realm by db-seed only with
+  # loadSampleData (the sample approval policies name alex.carter and
+  # nina.patel). Each gets the release's staff client roles listed, and the
+  # initial password global.aweApproverUserPassword, to be changed at first
+  # login. Users that exist already are left as they are; their roles are
+  # added. In production, staff are created in Keycloak by the country.
+  sampleStaffUsers:
+    - username: alex.carter
+      firstName: Alex
+      lastName: Carter
+      email: alex.carter@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: maya.reed
+      firstName: Maya
+      lastName: Reed
+      email: maya.reed@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: nina.patel
+      firstName: Nina
+      lastName: Patel
+      email: nina.patel@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: omar.sheikh
+      firstName: Omar
+      lastName: Sheikh
+      email: omar.sheikh@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: zara.khan
+      firstName: Zara
+      lastName: Khan
+      email: zara.khan@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: chipo.banda
+      firstName: Chipo
+      lastName: Banda
+      email: chipo.banda@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: tendai.moyo
+      firstName: Tendai
+      lastName: Moyo
+      email: tendai.moyo@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: hana.bekele
+      firstName: Hana
+      lastName: Bekele
+      email: hana.bekele@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: tesfaye.mekonnen
+      firstName: Tesfaye
+      lastName: Mekonnen
+      email: tesfaye.mekonnen@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
+    - username: mwansa.tembo
+      firstName: Mwansa
+      lastName: Tembo
+      email: mwansa.tembo@email.com
+      clientRoles:
+        - "Operations Administrator"
+        - "Technical Administrator"
   intakeSeed:
     submitUser: alex.carter
     approver1: alex.carter
     approver2: nina.patel
     maxHouseholds: 50
   # Upload sample profile images (500 colored-initials avatars) to MinIO
-  # and update g2p_register_farmers.record_image_document_id. Requires
-  # loadSampleData=true (individuals must exist first).
+  # and set record_image_document_id on the seeded records. Requires
+  # loadSampleData=true (the records must exist first).
   loadImages: false
-  # Upload flat Jinja templates from the db-seed image to MinIO after SQL seed
-  loadTemplates: true
+  # The db-seed image's Jinja templates are always uploaded to the object store
+  # (there is no switch): the seeded meta-data points at them.
+  # Optional seeds the registry's db-seed image ships under /seed/optional/<name>,
+  # run after its meta_data — e.g. an activity register the registry offers but
+  # not every install needs. Empty runs none.
+  optionalSeeds: []
   image:
     repository: openg2p/openg2p-registry-db-seed
-    tag: "1.2.2"
+    tag: "develop"
     pullPolicy: Always
 
   # DB Seed runs as a one-shot Helm post-install/post-upgrade hook Job.
@@ -351,6 +576,11 @@ dbSeed:
 # iam-staff-portal-api/samples/README.md.
 iamRegister:
   enabled: true
+  # true: run as a Helm post-install/post-upgrade hook (standalone installs).
+  # false: run as a regular resource -- set this in a parent chart (e.g. a
+  # registry wrapper installed through Rancher, which may skip hooks). The Job
+  # name carries the release revision either way.
+  runAsHook: true
   # Human-readable name of this registry in the IAM application tile. The
   # roles/permissions catalog in files/iam-registration/payload.json is
   # registry-agnostic, so this description is the only variant-specific field —
@@ -418,7 +648,7 @@ postgres-init:
 partnerApi:
   enabled: true
   nameOverride: partner-api
-  hostname: 'partner-{{ tpl .Values.global.registryHostname $ }}'
+  hostname: '{{ include "openg2p-registry.apiHostname" (dict "name" "partner" "context" $) }}'
 
   replicaCount: 1
   # HPA enabled: with 3 workers per pod (below), scale is horizontal. CPU-based
@@ -439,7 +669,7 @@ partnerApi:
     name: ""
   image:
     repository: openg2p/openg2p-registry-partner-api
-    tag: "1.2.2"
+    tag: "develop"
     pullPolicy: Always
   podSecurityContext:
     enabled: false
@@ -464,7 +694,7 @@ partnerApi:
       # rebind `.Values` to staffApi/partnerApi sub-tree via deepCopy,
       # which boxes string values as interface{} and breaks nested `tpl`.
       # `.Values.global.*` is preserved un-boxed in the rebound context.
-      host: 'partner-{{ tpl .Values.global.registryHostname $ }}'
+      host: '{{ include "openg2p-registry.apiHostname" (dict "name" "partner" "context" $) }}'
       gateway: "internal"
       destination: '{{ .Release.Name }}-partner-api'
       destinationPort: '{{ .Values.partnerApi.service.port }}'
@@ -472,7 +702,7 @@ partnerApi:
       rewriteUri: "/"
     gateway:
       enabled: false
-      host: 'partner-{{ tpl .Values.global.registryHostname $ }}'
+      host: '{{ include "openg2p-registry.apiHostname" (dict "name" "partner" "context" $) }}'
       ingressController:
         istio: ingressgateway
       httpTlsRedirect: false
@@ -501,9 +731,17 @@ partnerApi:
 
     REGISTRY_PARTNER_API_OPENAPI_ROOT_PATH: '{{ .Values.openapiRootPath }}'
 
+    REGISTRY_PARTNER_API_MASTER_DATA_DB_DRIVER: 'postgresql+asyncpg'
+    REGISTRY_PARTNER_API_MASTER_DATA_DB_USERNAME: '{{ .Values.global.masterDataDBUser }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_DB_HOSTNAME: '{{ .Values.global.postgresqlHost }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_DB_PORT: '{{ .Values.global.registryDBPort }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_DB_DBNAME: '{{ .Values.global.masterDataDB }}'
+    # Master Data reads (see global.masterDataReadMode).
+    REGISTRY_PARTNER_API_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
     REGISTRY_PARTNER_API_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
-    REGISTRY_PARTNER_API_MASTER_DATA_TOKEN_URL: "{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/token"
-    REGISTRY_PARTNER_API_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.pmSeedClientId $ }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_TOKEN_URL: '{{ tpl .Values.global.masterDataTokenUrl $ }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
+    REGISTRY_PARTNER_API_CATALOGUE_RELEASE: '{{ .Values.global.catalogueRelease }}'
     REGISTRY_PARTNER_API_WEBSUB_BASE_URL: '{{ tpl .Values.global.websubBaseUrl $ }}'
 
     REGISTRY_PARTNER_API_KEYMANAGER_API_BASE_URL: "{{ .Values.global.keymanagerInstallationName }}/v1/keymanager"
@@ -517,8 +755,9 @@ partnerApi:
     REGISTRY_PARTNER_API_KEYMANAGER_SIGN_REF_ID: ""
 
     # Partner signature verification (transport) + Consent Manager enforcement.
-    # Both default OFF (global.*Enabled) — enable for production PII egress.
+    # Both default ON (global.*Enabled) — turn off only for testing.
     REGISTRY_PARTNER_API_SIGNATURE_VALIDATION_ENABLED: '{{ .Values.global.partnerSignatureValidationEnabled }}'
+    REGISTRY_PARTNER_API_DATA_SCOPES_PUBLIC_GET_ENABLED: '{{ .Values.global.partnerDataScopesPublicGetEnabled }}'
     REGISTRY_PARTNER_API_CONSENT_ENFORCEMENT_ENABLED: '{{ .Values.global.consentEnforcementEnabled }}'
     REGISTRY_PARTNER_API_CRYPTO_BACKEND: '{{ .Values.global.registryCryptoBackend }}'
     REGISTRY_PARTNER_API_PARTNER_MGMT_API_URL: '{{ tpl .Values.global.partnerManagementApiUrl $ }}'
@@ -527,6 +766,9 @@ partnerApi:
     REGISTRY_PARTNER_API_PARTNER_MGMT_ADMIN_CLIENT_ID: '{{ tpl .Values.global.pmSeedClientId $ }}'
     REGISTRY_PARTNER_API_CONSENT_MANAGER_URL: '{{ tpl .Values.global.consentManagerUrl $ }}'
     REGISTRY_PARTNER_API_CONSENT_MANAGER_TIMEOUT: '{{ .Values.global.consentManagerTimeoutSeconds }}'
+    REGISTRY_PARTNER_API_CONSENT_DATA_CONTROLLER: '{{ tpl .Values.global.consentDataController $ }}'
+    # Search identifier type -> consent subject ID type (global.consentSubjectIdTypes).
+    REGISTRY_PARTNER_API_CONSENT_SUBJECT_ID_TYPES: '{{ .Values.global.consentSubjectIdTypes | default dict | toJson }}'
 
     REGISTRY_PARTNER_API_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
     REGISTRY_PARTNER_API_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
@@ -545,11 +787,21 @@ partnerApi:
     REGISTRY_PARTNER_API_AUDIT_ENABLED: '{{ .Values.global.auditEnabled }}'
     REGISTRY_PARTNER_API_AUDIT_MANAGER_URL: '{{ .Values.global.auditManagerUrl }}'
     REGISTRY_PARTNER_API_AUDIT_ANONYMOUS_FAILURES: '{{ .Values.global.auditAnonymousFailures }}'
+    # Per release, so each registry's events are told apart (see global.auditEnabled).
+    REGISTRY_PARTNER_API_AUDIT_SOURCE: '/openg2p/{{ .Release.Name }}-partner-api'
   envVarsFrom:
     REGISTRY_PARTNER_API_DB_PASSWORD:
       secretKeyRef:
         name: '{{ tpl .Values.global.registryDBSecret $ }}'
         key: '{{ tpl .Values.global.registryDBUserPasswordKey $ }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_DB_PASSWORD:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.masterDataDBSecret $ }}'
+        key: '{{ tpl .Values.global.masterDataDBUserPasswordKey $ }}'
+    REGISTRY_PARTNER_API_MASTER_DATA_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.authClientSecret $ }}'
+        key: '{{ tpl .Values.global.authClientSecretKey $ }}'
     REGISTRY_PARTNER_API_MINIO_ACCESS_KEY:
       secretKeyRef:
         name: '{{ tpl .Values.global.minioSecret $ }}'
@@ -575,11 +827,6 @@ partnerApi:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
     REGISTRY_PARTNER_API_PARTNER_MGMT_ADMIN_CLIENT_SECRET:
-      secretKeyRef:
-        name: '{{ tpl .Values.global.pmSeedClientId $ }}'
-        key: client_secret
-        optional: true
-    REGISTRY_PARTNER_API_MASTER_DATA_CLIENT_SECRET:
       secretKeyRef:
         name: '{{ tpl .Values.global.pmSeedClientId $ }}'
         key: client_secret
@@ -648,7 +895,7 @@ partnerApi:
 beneApi:
   enabled: false
   nameOverride: bene-portal-api
-  hostname: 'bene-{{ tpl .Values.global.registryHostname $ }}'
+  hostname: '{{ include "openg2p-registry.apiHostname" (dict "name" "bene" "context" $) }}'
   replicaCount: 1
   autoscaling:
     enabled: false
@@ -663,7 +910,7 @@ beneApi:
     name: ""
   image:
     repository: openg2p/openg2p-registry-bene-api
-    tag: "1.2.2"
+    tag: "1.0"
     pullPolicy: Always
   podSecurityContext:
     enabled: false
@@ -707,6 +954,12 @@ beneApi:
     REGISTRY_BENE_PORTAL_API_DB_DBNAME: '{{ tpl .Values.global.registryDB $ }}'
     REGISTRY_BENE_PORTAL_API_DB_PORT: '{{ .Values.global.registryDBPort }}'
     REGISTRY_BENE_PORTAL_API_DB_USERNAME: '{{ tpl .Values.global.registryDBUser $ }}'
+    # Master Data reads (see global.masterDataReadMode).
+    REGISTRY_BENE_PORTAL_API_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
+    REGISTRY_BENE_PORTAL_API_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
+    REGISTRY_BENE_PORTAL_API_MASTER_DATA_TOKEN_URL: '{{ tpl .Values.global.masterDataTokenUrl $ }}'
+    REGISTRY_BENE_PORTAL_API_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
+    REGISTRY_BENE_PORTAL_API_CATALOGUE_RELEASE: '{{ .Values.global.catalogueRelease }}'
     # SQLAlchemy pool per gunicorn worker process.
     REGISTRY_BENE_PORTAL_API_DB_POOL_SIZE: 5
     REGISTRY_BENE_PORTAL_API_DB_POOL_MAX_OVERFLOW: 10
@@ -724,6 +977,10 @@ beneApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.registryDBSecret $ }}'
         key: '{{ tpl .Values.global.registryDBUserPasswordKey $ }}'
+    REGISTRY_BENE_PORTAL_API_MASTER_DATA_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.authClientSecret $ }}'
+        key: '{{ tpl .Values.global.authClientSecretKey $ }}'
     REGISTRY_BENE_PORTAL_API_MINIO_ACCESS_KEY:
       secretKeyRef:
         name: '{{ tpl .Values.global.minioSecret $ }}'
@@ -799,10 +1056,408 @@ beneApi:
     limits:
       memory: 1280Mi
 
+# ==========================================================================
+# Agent Portal API — verifiable credential issuance at an agent counter.
+#
+# OFF BY DEFAULT, twice over:
+#   agentPortalApi.enabled            — deploy the service at all
+#   agentPortalApi.vcIssuance.enabled — mount the issuance routes inside it
+# With both false the chart renders exactly what it did before this component
+# existed, so an existing registry can take this chart version with no change
+# in behaviour.
+#
+# Agents are a DISTINCT audience from staff: their own Keycloak realm
+# (`agent`), their own portal, their own permission. A staff token grants
+# nothing here.
+#
+# Turning it on additionally needs, from the MANIFESTATION (e.g. a social,
+# farmer or worker registry) because the claim fields differ per registry:
+#   * a read-only VC view keyed on internal_record_id (see vcDefinitions[].view)
+#   * its vcDefinitions entries
+#   * the SVG card design (svgConfigMap)
+# and, from the environment: the `agent` realm, and an eSignet provider row for
+# registrant authentication.
+# ==========================================================================
+agentPortalApi:
+  enabled: false
+  nameOverride: agent-portal-api
+  hostname: '{{ include "openg2p-registry.apiHostname" (dict "name" "agent" "context" $) }}'
+  replicaCount: 1
+
+  # The capability switch inside the service. Kept separate from `enabled` so a
+  # deployment can run the agent portal without credential issuance.
+  # ── Credential VERIFICATION (agent checks a card someone presents) ───────
+  # Independent of issuance on purpose. Needs openg2p-inji-verify deployed
+  # (verifiable-credentials repo) — that chart runs MOSIP's verify-service
+  # stateless, with no config-server and no database.
+  vcVerification:
+    enabled: false
+    # Where verify-service listens. Default matches the openg2p-inji-verify
+    # chart installed as a subchart of commons-services.
+    serviceUrl: 'http://commons-services-inji-verify-service/v1/verify'
+
+  # Phase 2 — deliver the credential into the citizen's own wallet.
+  #
+  # Independent of vcIssuance, and both may be on: the same beneficiary
+  # authentication can end in a printed card, a wallet download, or both. An
+  # install that wants only paper leaves this off and no wallet route is mounted.
+  #
+  # It is the SAME Certify and the same push as paper -- the OpenID4VCI
+  # issuer-initiated pre-authorized-code flow. We stop at the offer and the
+  # citizen's wallet redeems it, so the credential is bound to a key the wallet
+  # holds. No second Certify instance and no data-provider plugin are involved.
+  #
+  # Requires vcIssuance.enabled: the wallet route lives on the issuance
+  # controller, which is only mounted when issuance is on.
+  walletIssuance:
+    enabled: false
+    # How long the offer stays redeemable. Short on purpose -- it is handed over
+    # in person, so minutes are enough, and a long-lived offer QR left on a screen
+    # is a credential anyone can claim.
+    offerExpiresInSeconds: 300
+
+  vcIssuance:
+    enabled: false
+    # How long a completed beneficiary authentication may authorise an issuance,
+    # measured from its completion. Deliberately short: the beneficiary is
+    # standing at the counter. This is VC policy and is independent of the
+    # (much longer) validity the authentication record carries for other users
+    # of the same subsystem.
+    authWindowSeconds: 300
+    # Register whose records may be issued credentials. Phase 1 issues to an
+    # individual; set this to that register's id.
+    registerId: ""
+    # Registrant-authentication provider to use (adapter_name = esignet). Empty
+    # means "the first active provider on the register".
+    # Created by the bootstrap Job below, and read by the API at issuance —
+    # both derive it from here, so they cannot drift.
+    authProviderId: 'esignet-{{ .Release.Name }}'
+    # Register this registry's credential_configs with Certify on install and
+    # upgrade. Certify can only issue a type it already knows, so leaving this
+    # off means every issuance fails on an unknown credential_configuration_id
+    # — turn it off only when the configs are managed by hand.
+    registerEnabled: true
+    registerImage: curlimages/curl:8.11.0
+
+    # ── One-time bootstrap of the beneficiary-authentication chain ───────────
+    # Creates the four pieces of state that VC issuance needs and that nothing
+    # else creates: the eSignet OIDC client (with a freshly generated keypair),
+    # this register's eSignet provider row, the IAM application/permission/role
+    # that authorises issuance, and the register's
+    # requires_registrant_authentication flag.
+    #
+    # It writes into eSignet's and IAM's schemas as well as the registry's.
+    # That is why it is a switch. eSignet's client-mgmt API is gated behind an
+    # OAuth scope (add_oidc_client) an unattended job cannot obtain, so seeding
+    # the row is the only route; turn this off where another system owns that
+    # state and do the four steps yourself.
+    #
+    # Idempotent, and it never rotates a live key: if the provider row already
+    # carries a private key the client and provider are left untouched, because
+    # eSignet holds the matching public half and replacing one side silently
+    # breaks every authentication.
+    bootstrap:
+      enabled: true
+      backoffLimit: 3
+      # Key generation needs openssl, which the postgres client image does not
+      # carry — hence a separate init container. python:3.12-slim is used
+      # because it ships the openssl CLI; alpine/openssl does not resolve on
+      # Docker Hub, and Bitnami's images are no longer freely published.
+      keygenImage: python:3.12-slim
+      psqlImage: postgres:16-alpine
+      # Reads and writes the one Secret below; needs nothing else. alpine/k8s is
+      # what the rest of this chart set already uses for kubectl steps -- Bitnami
+      # no longer publishes these freely, so it is not an option here.
+      kubectlImage: alpine/k8s:1.31.0
+      # Keep the client keypair in a Secret as well as the registry database.
+      #
+      # The database alone is not enough. The private key is the credential
+      # eSignet authenticates this registry with, and the registry schema is
+      # rebuilt by a reinstall -- so the row disappears, the bootstrap Job sees
+      # no key, and mints a new one. That ROTATES a live credential as a side
+      # effect of reinstalling: eSignet keeps the old public half, and every
+      # beneficiary authentication then fails with `invalid_assertion`, which
+      # looks like a misconfiguration and gives no clue that a key moved.
+      #
+      # A Secret outlives the schema, so the key is restored and reused instead.
+      # Turn this off only where something else owns the keypair's lifecycle --
+      # and then expect to re-register the client on eSignet after every reseed.
+      persistKeyToSecret:
+        enabled: true
+        secretName: '{{ .Release.Name }}-registrant-auth-client-key'
+      esignet:
+        # Public host, used to derive the authorize/token/userinfo endpoints and
+        # the issuer the provider row trusts.
+        hostname: 'esignet.{{ tpl .Values.global.baseDomain $ }}'
+        # Per-release so two registries in one namespace get their own eSignet
+        # client and their own keypair.
+        clientId: '{{ .Release.Name }}-registry-vc'
+        # Authentication factor eSignet should ask the beneficiary for.
+        # mosip:idp:acr:generated-code = OTP, :biometrics = fingerprint/iris.
+        acrValues: 'mosip:idp:acr:generated-code'
+        dbName: mosip_esignet
+        dbUser: esignetuser
+        dbSecret: esignet-db-user
+        dbSecretKey: esignet-db-user-password
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+
+  # One entry per issuable credential type. The base platform ships NONE: the
+  # fields differ per registry, so the concrete list belongs to the
+  # manifestation's chart. Shape:
+  #
+  #   - config_id: OpenG2PBeneficiaryCredential      # Certify credential_config id
+  #     credential_types: ["VerifiableCredential", "OpenG2PBeneficiaryCredential"]
+  #     view: beneficiary_vc_view                    # keyed on internal_record_id
+  #     claim_columns: ["functionalRecordId", "fullName", "dateOfBirth"]
+  #     svg_template: beneficiary-card.svg
+  #     display_name: "Beneficiary Credential"
+  #     # Registered into Certify by the credential-config-register Job. The
+  #     # issuer (DID + key) is added from global.vcIssuer — do not repeat it.
+  #     certifyConfig:
+  #       credentialConfigKeyId: OpenG2PBeneficiaryCredential
+  #       credentialFormat: ldp_vc
+  #       credentialTypes: ["VerifiableCredential", "OpenG2PBeneficiaryCredential"]
+  #       contextURLs: ["https://www.w3.org/2018/credentials/v1"]
+  #       scope: openg2p_beneficiary_vc_ldp
+  #       displayOrder: ["functionalRecordId", "fullName", "dateOfBirth"]
+  #       metaDataDisplay: [{ name: "OpenG2P Beneficiary Credential", locale: en }]
+  #       credentialSubjectDefinition: { ... }
+  #       # Authored as READABLE JSON; the Job base64-encodes it for Certify.
+  #       vcTemplateJson: |
+  #         { "@context": [...], "issuer": "${_issuer}", ... }
+  vcDefinitions: []
+
+  # ConfigMap holding the SVG card designs, mounted at /app/pdf-templates. The
+  # manifestation builds it from real .svg files kept in its own repo, so a
+  # designer can change the card without touching code or this chart.
+  svgConfigMap: ""
+
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+  updateStrategy:
+    type: RollingUpdate
+  serviceAccount:
+    create: false
+    name: ""
+  image:
+    repository: openg2p/openg2p-registry-agent-portal-api
+    tag: "1.0"
+    pullPolicy: Always
+  podSecurityContext:
+    enabled: false
+    fsGroup: 1001
+  containerSecurityContext:
+    enabled: false
+    runAsUser: 1001
+    runAsNonRoot: true
+
+  openapiRootPath: /
+
+  service:
+    type: ClusterIP
+    port: 80
+    externalTrafficPolicy: Cluster
+
+  istio:
+    enabled: true
+    virtualservice:
+      enabled: true
+      host: ""
+      gateway: "internal"
+      destination: '{{ .Release.Name }}-agent-portal-api'
+      destinationPort: '{{ .Values.agentPortalApi.service.port }}'
+      prefix: '{{ .Values.openapiRootPath }}/'
+      rewriteUri: "/"
+    gateway:
+      enabled: false
+      host: ""
+      ingressController:
+        istio: ingressgateway
+      httpTlsRedirect: false
+      httpEnabled: true
+      httpsEnabled: false
+      tls:
+        mode: SIMPLE
+        credentialName: ""
+
+  envVars:
+    # Must match IAM_AGENT_AUTH_COOKIE_PREFIX on iam-agent-portal-api: that
+    # service SETS the auth cookies and this one READS them. The agent and
+    # staff portals share a parent cookie domain, so unprefixed names collide
+    # and this API is handed the staff realm's ID token alongside a valid agent
+    # bearer token -- a token it cannot verify against the agent realm's JWKS.
+    REGISTRY_AGENT_PORTAL_API_AUTH_COOKIE_PREFIX: 'agent-'
+    # iam_core's ValidateAndRefreshTokenMiddleware looks the browser session's
+    # refresh token up in Redis, so this MUST be the same instance the IAM
+    # services write to (authRedisInstallationName), not this registry's own
+    # Redis -- a different instance means the session is never found and every
+    # authenticated call fails. Defaults to localhost when unset, which is a
+    # connection-refused 500 on the first request, not a clear error.
+    REGISTRY_AGENT_PORTAL_API_AUTH_REDIS_URL: 'redis://{{ tpl .Values.global.authRedisInstallationName $ }}-master:6379/0'
+
+    REGISTRY_AGENT_PORTAL_API_DB_HOSTNAME: '{{ .Values.global.postgresqlHost }}'
+    REGISTRY_AGENT_PORTAL_API_DB_DBNAME: '{{ tpl .Values.global.registryDB $ }}'
+    REGISTRY_AGENT_PORTAL_API_DB_PORT: '{{ .Values.global.registryDBPort }}'
+    REGISTRY_AGENT_PORTAL_API_DB_USERNAME: '{{ tpl .Values.global.registryDBUser $ }}'
+    # Master Data reads (see global.masterDataReadMode).
+    REGISTRY_AGENT_PORTAL_API_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
+    REGISTRY_AGENT_PORTAL_API_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
+    REGISTRY_AGENT_PORTAL_API_MASTER_DATA_TOKEN_URL: '{{ tpl .Values.global.masterDataTokenUrl $ }}'
+    REGISTRY_AGENT_PORTAL_API_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
+    REGISTRY_AGENT_PORTAL_API_CATALOGUE_RELEASE: '{{ .Values.global.catalogueRelease }}'
+
+    REGISTRY_AGENT_PORTAL_API_OPENAPI_ROOT_PATH: '{{ .Values.openapiRootPath }}'
+
+    # Feature switch, read by the service at startup.
+    REGISTRY_AGENT_PORTAL_API_VC_ISSUANCE_ENABLED: '{{ .Values.vcIssuance.enabled }}'
+    # Verification is switched separately from issuance: a deployment may want
+    # agents to CHECK a card without being able to create one.
+    REGISTRY_AGENT_PORTAL_API_VC_VERIFICATION_ENABLED: '{{ .Values.vcVerification.enabled }}'
+    REGISTRY_AGENT_PORTAL_API_WALLET_ISSUANCE_ENABLED: '{{ .Values.walletIssuance.enabled }}'
+    REGISTRY_AGENT_PORTAL_API_WALLET_OFFER_EXPIRES_IN: '{{ .Values.walletIssuance.offerExpiresInSeconds }}'
+    # Inji Verify's verify-service, in-cluster. The browser never reaches it:
+    # the UI posts to this API, which calls it here — the same shape as every
+    # other backend call the portal makes.
+    #
+    # It resolves the ISSUER'S key itself, from Certify's
+    # /v1/certify/.well-known/jwks.json -- reachable inside the cluster, so no
+    # key is copied into the verifier or kept in step by hand.
+    #
+    # JWKS specifically, NOT the did:web document. Certify builds the DID
+    # document's verificationMethod list from the REGISTERED CREDENTIAL CONFIGS'
+    # signature algorithm (DIDDocumentUtil.getSignatureCryptoSuiteMap reads
+    # credential_config.signature_algo), so it carries the EdDSA key that signs
+    # the JSON-LD credential and NOT the ES256 key that signs the claim-169 QR --
+    # qrSignatureAlgo is not part of that map. JwksServiceImpl instead walks
+    # mosip.certify.signature-algo.key-alias-mapper and publishes every alias,
+    # so the QR's ES256 key is only in the JWKS. On paper the QR signature is
+    # the one anyone checks, so this distinction decides whether verification
+    # can work at all.
+    REGISTRY_AGENT_PORTAL_API_VERIFY_SERVICE_URL: '{{ tpl .Values.vcVerification.serviceUrl $ }}'
+    REGISTRY_AGENT_PORTAL_API_VC_AUTH_WINDOW_SECONDS: '{{ .Values.vcIssuance.authWindowSeconds }}'
+    REGISTRY_AGENT_PORTAL_API_VC_REGISTER_ID: '{{ .Values.vcIssuance.registerId }}'
+    REGISTRY_AGENT_PORTAL_API_VC_AUTH_PROVIDER_ID: '{{ tpl .Values.vcIssuance.authProviderId $ }}'
+    REGISTRY_AGENT_PORTAL_API_VC_DEFINITIONS: '{{ .Values.vcDefinitions | toJson }}'
+
+    # Inji Certify, reached in-cluster. Certify is never exposed publicly for
+    # issuance; this service is its only client.
+    # tpl'd explicitly: each env value gets exactly ONE tpl pass, and plain
+    # indirection returns the global's raw text without re-evaluating it — so a
+    # templated global (the audience carries .Release.Namespace) would reach the
+    # pod as literal template source.
+    REGISTRY_AGENT_PORTAL_API_CERTIFY_BASE_URL: '{{ tpl .Values.global.certifyBaseUrl $ }}'
+    REGISTRY_AGENT_PORTAL_API_CERTIFY_AUDIENCE: '{{ tpl .Values.global.certifyAudience $ }}'
+
+    REGISTRY_AGENT_PORTAL_API_SVG_TEMPLATE_DIR: /app/pdf-templates
+    REGISTRY_AGENT_PORTAL_API_PDF_TITLE: '{{ .Values.pdf.title }}'
+    REGISTRY_AGENT_PORTAL_API_PDF_ISSUER_NAME: '{{ .Values.pdf.issuerName }}'
+
+    # IAM — the `agent` realm client this API validates tokens against.
+    REGISTRY_AGENT_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.agentKeycloakClientId $ }}'
+    # Audit Manager. Issuance is the most consequential action here, so this is
+    # on by default; it still no-ops if the URL is empty.
+    REGISTRY_AGENT_PORTAL_API_AUDIT_ENABLED: '{{ .Values.global.auditEnabled }}'
+    REGISTRY_AGENT_PORTAL_API_AUDIT_MANAGER_URL: '{{ tpl .Values.global.auditManagerUrl $ }}'
+    REGISTRY_AGENT_PORTAL_API_AUDIT_ANONYMOUS_FAILURES: '{{ .Values.global.auditAnonymousFailures }}'
+    # Per release, so each registry's events are told apart (see global.auditEnabled).
+    REGISTRY_AGENT_PORTAL_API_AUDIT_SOURCE: '/openg2p/{{ .Release.Name }}-agent-portal-api'
+    # ── Registrant-authentication session store ───────────────────────────
+    # The eSignet transaction (state/nonce/PKCE verifier + the record context)
+    # is created when authentication STARTS and read back when eSignet
+    # redirects to the callback. Those two halves do not run in the same pod:
+    # the agent portal starts it, but oauth_callback_url points at the STAFF
+    # API, which is where eSignet lands. With the default in-process store the
+    # callback pod has never seen the state and the authentication always
+    # fails. It must therefore be a store both pods share.
+    #
+    # The code's own default is redis://localhost:6379/0, which resolves to
+    # nothing inside either pod, so this cannot be left unset.
+    REGISTRY_CORE_REGISTRANT_AUTH_SESSION_STORE_BACKEND: 'redis'
+    REGISTRY_CORE_REGISTRANT_AUTH_REDIS_URL: 'redis://{{ tpl .Values.global.redisInstallationName $ }}:6379/0'
+    REGISTRY_AGENT_PORTAL_API_AUTH_PROVIDER_API_URL: '{{ tpl (default .Values.global.iamServiceUrl .Values.global.agentAuthProviderApiUrl) $ }}'
+  envVarsFrom:
+    REGISTRY_AGENT_PORTAL_API_DB_PASSWORD:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.registryDBSecret $ }}'
+        key: '{{ tpl .Values.global.registryDBUserPasswordKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_MASTER_DATA_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.authClientSecret $ }}'
+        key: '{{ tpl .Values.global.authClientSecretKey $ }}'
+
+  pdf:
+    title: "Beneficiary Credential"
+    issuerName: "OpenG2P"
+
+  startupProbe:
+    enabled: true
+    httpGet:
+      path: /ping
+      port: http
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
+    successThreshold: 1
+  livenessProbe:
+    enabled: true
+    httpGet:
+      path: /ping
+      port: http
+    initialDelaySeconds: 20
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+  readinessProbe:
+    enabled: true
+    httpGet:
+      path: /ping
+      port: http
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+
+  postgresCheckerInit:
+    enabled: true
+    image:
+      repository: jbergknoff/postgresql-client
+      tag: latest
+      pullPolicy: IfNotPresent
+    command:
+    - 'sh'
+    args:
+    - '-c'
+    - 'until pg_isready -U ${REGISTRY_AGENT_PORTAL_API_DB_USERNAME} -h ${REGISTRY_AGENT_PORTAL_API_DB_HOSTNAME} -p ${REGISTRY_AGENT_PORTAL_API_DB_PORT:-5432} -d ${REGISTRY_AGENT_PORTAL_API_DB_DBNAME:-registrydb}; do sleep 3; done'
+    containerSecurityContext:
+      enabled: false
+
+  containerPort: 8000
+
+  # Same FastAPI profile as the Beneficiary Portal API (3 workers). Rendering a
+  # PDF is short-lived and CPU-bound; no cpu limit (see staffApi).
+  resources:
+    requests:
+      cpu: 50m
+      memory: 640Mi
+    limits:
+      memory: 1280Mi
+
 staffApi:
   enabled: true
   nameOverride: staff-portal-api
-  hostname: 'staff-{{ tpl .Values.global.registryHostname $ }}'
+  hostname: '{{ include "openg2p-registry.apiHostname" (dict "name" "staff" "context" $) }}'
   replicaCount: 1
   # HPA enabled: with 3 workers per pod (below), scale is horizontal. CPU-based
   # only — memory-based HPA is disabled (null target) because Python RSS does
@@ -822,7 +1477,7 @@ staffApi:
     name: ""
   image:
     repository: openg2p/openg2p-registry-staff-api
-    tag: "1.2.2"
+    tag: "develop"
     pullPolicy: Always
   podSecurityContext:
     enabled: false
@@ -844,7 +1499,7 @@ staffApi:
     virtualservice:
       enabled: true
       # Hostname inlined — see comment under partnerApi.istio for rationale.
-      host: 'staff-{{ tpl .Values.global.registryHostname $ }}'
+      host: '{{ include "openg2p-registry.apiHostname" (dict "name" "staff" "context" $) }}'
       gateway: "internal"
       destination: '{{ .Release.Name }}-staff-portal-api'
       destinationPort: '{{ .Values.staffApi.service.port }}'
@@ -852,7 +1507,7 @@ staffApi:
       rewriteUri: "/"
     gateway:
       enabled: false
-      host: 'staff-{{ tpl .Values.global.registryHostname $ }}'
+      host: '{{ include "openg2p-registry.apiHostname" (dict "name" "staff" "context" $) }}'
       ingressController:
         istio: ingressgateway
       httpTlsRedirect: false
@@ -880,14 +1535,37 @@ staffApi:
     REGISTRY_STAFF_PORTAL_API_DB_POOL_PRE_PING: true
     REGISTRY_STAFF_PORTAL_API_DB_POOL_RECYCLE: 1800
 
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_DB_DRIVER: 'postgresql+asyncpg'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_DB_USERNAME: '{{ .Values.global.masterDataDBUser }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_DB_HOSTNAME: '{{ .Values.global.postgresqlHost }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_DB_PORT: '{{ .Values.global.registryDBPort }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_DB_DBNAME: '{{ .Values.global.masterDataDB }}'
+    # Master Data reads (see global.masterDataReadMode).
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
     REGISTRY_STAFF_PORTAL_API_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
-    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_TOKEN_URL: "{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/token"
-    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.pmSeedClientId $ }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_TOKEN_URL: '{{ tpl .Values.global.masterDataTokenUrl $ }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
+    REGISTRY_STAFF_PORTAL_API_CATALOGUE_RELEASE: '{{ .Values.global.catalogueRelease }}'
+    # Namespace of the data scope IDs the staff API shows (<controller>.<name>).
+    REGISTRY_STAFF_PORTAL_API_CONSENT_DATA_CONTROLLER: '{{ tpl .Values.global.consentDataController $ }}'
 
     REGISTRY_STAFF_PORTAL_API_OPENAPI_ROOT_PATH: '{{ .Values.openapiRootPath }}'
 
     REGISTRY_STAFF_PORTAL_API_AUTH_PROVIDER_API_URL: '{{ .Values.global.iamServiceUrl }}'
     REGISTRY_STAFF_PORTAL_API_AUTH_REDIS_URL: 'redis://{{ tpl .Values.global.authRedisInstallationName $ }}-master:6379/0'
+    # ── Registrant-authentication session store ───────────────────────────
+    # The eSignet transaction (state/nonce/PKCE verifier + the record context)
+    # is created when authentication STARTS and read back when eSignet
+    # redirects to the callback. Those two halves do not run in the same pod:
+    # the agent portal starts it, but oauth_callback_url points at the STAFF
+    # API, which is where eSignet lands. With the default in-process store the
+    # callback pod has never seen the state and the authentication always
+    # fails. It must therefore be a store both pods share.
+    #
+    # The code's own default is redis://localhost:6379/0, which resolves to
+    # nothing inside either pod, so this cannot be left unset.
+    REGISTRY_CORE_REGISTRANT_AUTH_SESSION_STORE_BACKEND: 'redis'
+    REGISTRY_CORE_REGISTRANT_AUTH_REDIS_URL: 'redis://{{ tpl .Values.global.redisInstallationName $ }}:6379/0'
     REGISTRY_STAFF_PORTAL_API_AUTH_REFRESH_TOKEN_TTL_SECONDS: '{{ .Values.global.authRefreshTokenTtlSeconds }}'
     REGISTRY_STAFF_PORTAL_API_AUTH_COOKIE_MAX_AGE: '{{ .Values.global.authRefreshTokenTtlSeconds }}'
     REGISTRY_STAFF_PORTAL_API_AUTH_COOKIE_SET_EXPIRES: true
@@ -911,6 +1589,8 @@ staffApi:
     REGISTRY_STAFF_PORTAL_API_AUDIT_ENABLED: '{{ .Values.global.auditEnabled }}'
     REGISTRY_STAFF_PORTAL_API_AUDIT_MANAGER_URL: '{{ .Values.global.auditManagerUrl }}'
     REGISTRY_STAFF_PORTAL_API_AUDIT_ANONYMOUS_FAILURES: '{{ .Values.global.auditAnonymousFailures }}'
+    # Per release, so each registry's events are told apart (see global.auditEnabled).
+    REGISTRY_STAFF_PORTAL_API_AUDIT_SOURCE: '/openg2p/{{ .Release.Name }}-staff-portal-api'
 
     REGISTRY_STAFF_PORTAL_API_AWE_ENABLED: '{{ .Values.global.aweEnabled }}'
     REGISTRY_STAFF_PORTAL_API_AWE_BASE_URL: '{{ tpl .Values.global.aweBaseUrl $ }}'
@@ -927,6 +1607,7 @@ staffApi:
     NOTIFICATION_ENABLED: '{{ .Values.global.notificationEnabled }}'
     NOTIFICATION_PROVIDER: '{{ .Values.global.notificationProvider }}'
     NOTIFICATION_PROVIDER_URL: '{{ tpl .Values.global.notificationProviderUrl $ }}'
+    NOTIFICATION_PROVIDER_TIMEOUT_MS: '{{ .Values.global.notificationProviderTimeoutMs }}'
     NOTIFICATION_WORKFLOWS: '{{ .Values.global.notificationWorkflows }}'
     NOTIFICATION_STAFF_PORTAL_BASE_URL: '{{ tpl (.Values.global.staffPortalBaseUrl | default "") $ }}'
 
@@ -935,6 +1616,14 @@ staffApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.registryDBSecret $ }}'
         key: '{{ tpl .Values.global.registryDBUserPasswordKey $ }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_DB_PASSWORD:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.masterDataDBSecret $ }}'
+        key: '{{ tpl .Values.global.masterDataDBUserPasswordKey $ }}'
+    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.authClientSecret $ }}'
+        key: '{{ tpl .Values.global.authClientSecretKey $ }}'
     # staff-portal client secret (Keycloak-init Secret name = client id).
     # Used by iam-core refresh when the provider API omits client_secret.
     REGISTRY_STAFF_PORTAL_API_AUTH_OIDC_CLIENT_SECRET:
@@ -963,11 +1652,6 @@ staffApi:
         name: '{{ tpl .Values.global.aweCallbackHmacSecretName $ }}'
         key: '{{ .Values.global.aweCallbackHmacSecretKey }}'
     REGISTRY_STAFF_PORTAL_API_PARTNER_MGMT_ADMIN_CLIENT_SECRET:
-      secretKeyRef:
-        name: '{{ tpl .Values.global.pmSeedClientId $ }}'
-        key: client_secret
-        optional: true
-    REGISTRY_STAFF_PORTAL_API_MASTER_DATA_CLIENT_SECRET:
       secretKeyRef:
         name: '{{ tpl .Values.global.pmSeedClientId $ }}'
         key: client_secret
@@ -1061,7 +1745,7 @@ staffUi:
     name: ""
   image:
     repository: openg2p/openg2p-registry-staff-ui
-    tag: "1.2.2"
+    tag: "1.0.0"
     pullPolicy: Always
   podSecurityContext:
     enabled: false
@@ -1113,11 +1797,11 @@ staffUi:
         credentialName: ""
 
   # Configuration parameters
-  partnerIngestUrl: 'https://partner-{{ tpl .Values.global.registryHostname $ }}/partner/ingest_data?data_model=dcivc'
+  partnerIngestUrl: 'https://{{ include "openg2p-registry.apiHostname" (dict "name" "partner" "context" $) }}/partner/ingest_data?data_model=dcivc'
   vpPresentationId: "7f3c2a91-bb84-4d1f-9a6e-41c8e5a0d9f2"
   vpPurpose: "Digital identity verification for registry onboarding"
   # Browser-facing IAM URL (Staff Portal UI login providers)
-  iamPublicUrl: 'https://staff-iam.{{ .Release.Namespace }}.openg2p.org'
+  iamPublicUrl: 'https://staff-iam.{{ tpl .Values.global.baseDomain $ }}'
 
   envVars:
     # Per-release identifiers so two registry installs in the same namespace
@@ -1126,15 +1810,15 @@ staffUi:
     APP_MNEMONIC: '{{ .Release.Name }}-ui'
     APP_URL: 'https://{{ tpl .Values.global.registryHostname $ }}'
     APPLICATION_MNEMONIC: '{{ tpl .Values.global.authClientId $ }}'
-    # Allow profile/document images from MinIO pre-signed URLs in the browser CSP.
-    CSP_SRC_IMG: 'self blob: data: https://{{ tpl .Values.global.minioHost $ }}'
+    # Allow profile/document images from object-store (Garage) pre-signed URLs in the browser CSP.
+    CSP_SRC_IMG: 'self blob: data: {{ ternary "https" "http" .Values.global.minioSecure }}://{{ tpl .Values.global.minioHost $ }}'
     # Server-side calls from the Next.js Staff Portal UI pod to the Staff
     # Portal API stay inside the cluster — sibling K8s Service is named
     # "<release>-staff-portal-api" on port 80. Browser-side calls from the
     # client should use a separate NEXT_PUBLIC_* var pointing to the public
     # https://staff-<host> hostname (add when needed).
     BACKEND_API_URL: 'http://{{ .Release.Name }}-staff-portal-api'
-    COOKIE_DOMAIN: '.{{ .Release.Namespace }}.openg2p.org'
+    COOKIE_DOMAIN: '.{{ tpl .Values.global.baseDomain $ }}'
     IAM_URL: '{{ tpl .Values.iamPublicUrl $ }}'
     KEYCLOAK_LOGOUT_URL: '{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/logout'
     LOGIN_PROVIDER_ID: '1'
@@ -1194,13 +1878,158 @@ staffUi:
     failureThreshold: 6
     successThreshold: 1
 
+# ==========================================================================
+# Agent Portal UI — the reference web client for VC issuance.
+#
+# The agent portal UI: find the beneficiary, have them authenticate at eSignet,
+# download the printable credential. Off by default, like the API it talks to.
+#
+# Same shape as staffUi -- a Next.js server, not a static bundle. The server
+# side is the BFF: it holds the httpOnly auth cookies IAM set and adds the
+# backend's auth headers, so the browser never handles a token. Configured
+# entirely from pod env (below), so one image serves every environment.
+# ==========================================================================
+
+agentPortalUi:
+  enabled: false
+  nameOverride: agent-portal-ui
+  hostname: '{{ tpl .Values.global.agentPortalHostname $ }}'
+  replicaCount: 1
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+  updateStrategy:
+    type: RollingUpdate
+  serviceAccount:
+    create: false
+    name: ""
+  image:
+    repository: openg2p/openg2p-registry-agent-ui
+    tag: "1.0.0"
+    pullPolicy: Always
+  podSecurityContext:
+    enabled: false
+    fsGroup: 1001
+  containerSecurityContext:
+    enabled: false
+    runAsUser: 1001
+    runAsNonRoot: true
+
+  service:
+    type: ClusterIP
+    port: 80
+    externalTrafficPolicy: Cluster
+
+  # nginx-unprivileged, which listens on 8080 — NOT 3000. This block was modelled
+  # on staffUi, a Next.js app; leaving its port here pointed every probe at a
+  # port nothing listens on, so the pod served fine and was restarted anyway.
+  containerPort: 3000
+
+  # Staff Portal UI is a Next.js SSR app. Node's V8 heap can balloon on cold
+  # start (JIT warmup), large page pre-render, or concurrent SSR. Sizing
+  # mirrored from NSR (~67Mi idle measured there): request 192Mi covers the
+  # baseline with headroom; 768Mi limit is a generous cap matching typical
+  # Next.js production sizing (no cpu limit — see staffApi rationale).
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 768Mi
+
+  istio:
+    enabled: true
+    virtualservice:
+      enabled: true
+      host: '{{ tpl .Values.global.agentPortalHostname $ }}'
+      gateway: "internal"
+      destination: '{{ .Release.Name }}-agent-portal-ui'
+      destinationPort: '{{ .Values.service.port }}'
+      prefix: '/'
+      rewriteUri: "/"
+    gateway:
+      enabled: false
+      host: '{{ tpl .Values.global.agentPortalHostname $ }}'
+      ingressController:
+        istio: ingressgateway
+      httpTlsRedirect: false
+      httpEnabled: true
+      httpsEnabled: false
+      tls:
+        mode: SIMPLE
+        credentialName: ""
+
+  # The agent UI is a static SPA served by nginx: it takes NO build-time or
+  # pod env configuration, read at request time by the Next.js server.
+  envVars:
+    # Same wiring as staffUi, because this is the same kind of app: a Next.js
+    # server whose /api routes are the BFF. It holds the httpOnly auth cookies
+    # and adds the backend's Authorization/Cookie/CSRF headers, so the browser
+    # never handles a token.
+    #
+    # The Agent Portal API, in-cluster. The browser never calls it directly.
+    BACKEND_API_URL: 'http://{{ .Release.Name }}-agent-portal-api'
+    # Parent domain the IAM callback's Set-Cookie is rewritten to.
+    COOKIE_DOMAIN: '.{{ tpl .Values.global.baseDomain $ }}'
+    # iam-agent-portal-api: the OIDC confidential client for the agent realm.
+    # NOT the staff IAM host -- that one serves the staff realm's provider.
+    IAM_URL: '{{ tpl .Values.global.agentIamPublicUrl $ }}'
+    # Row id of the agent realm in IAM's login_providers (staff is 1). Must
+    # match iamAgentPortalApi.loginProviders[0].id in the IAM chart.
+    LOGIN_PROVIDER_ID: '10'
+    # Roles -> permissions resolution lives ONLY on iam-staff-portal-api, so the
+    # UI asks the STAFF IAM for permissions even though login goes through the
+    # agent IAM. Same split the Agent Portal API uses (auth_provider_api_url).
+    AUTH_PROVIDER_API_URL: '{{ tpl (default .Values.global.iamServiceUrl .Values.global.agentAuthProviderApiUrl) $ }}'
+    # Must equal the Keycloak client id the agent's roles sit under: IAM reads
+    # resource_access[APPLICATION_MNEMONIC] and then looks for an IAM
+    # application registered under that same mnemonic. The iam-register job
+    # below is what registers it.
+    APPLICATION_MNEMONIC: '{{ tpl .Values.global.agentKeycloakClientId $ }}'
+
+  envVarsFrom: {}
+
+  startupProbe:
+    enabled: true
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
+    successThreshold: 1
+  livenessProbe:
+    enabled: true
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 20
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+  readinessProbe:
+    enabled: true
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+
 celeryBeat:
   enabled: true
   nameOverride: celery-beat-producer
   replicaCount: 1
   image:
     repository: openg2p/openg2p-registry-celery
-    tag: "1.2.2"
+    tag: "develop"
     pullPolicy: Always
 
   # Celery Beat Producer claims rows and enqueues one task per row.
@@ -1240,6 +2069,12 @@ celeryBeat:
     REGISTRY_CELERY_BEAT_DB_POOL_SIZE: 5
     REGISTRY_CELERY_BEAT_DB_PORT: '{{ .Values.global.registryDBPort }}'
     REGISTRY_CELERY_BEAT_DB_USERNAME: '{{ tpl .Values.global.registryDBUser $ }}'
+    # Master Data reads (see global.masterDataReadMode).
+    REGISTRY_CELERY_BEAT_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
+    REGISTRY_CELERY_BEAT_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
+    REGISTRY_CELERY_BEAT_MASTER_DATA_TOKEN_URL: '{{ tpl .Values.global.masterDataTokenUrl $ }}'
+    REGISTRY_CELERY_BEAT_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
+    REGISTRY_CELERY_BEAT_CATALOGUE_RELEASE: '{{ .Values.global.catalogueRelease }}'
     # SQLAlchemy pool per beat process.
     REGISTRY_CELERY_BEAT_DB_POOL_SIZE: 5
     REGISTRY_CELERY_BEAT_DB_POOL_MAX_OVERFLOW: 10
@@ -1325,6 +2160,23 @@ celeryBeat:
       secretKeyRef:
         name: '{{ tpl .Values.global.registryDBSecret $ }}'
         key: '{{ tpl .Values.global.registryDBUserPasswordKey $ }}'
+    REGISTRY_CELERY_BEAT_MASTER_DATA_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.authClientSecret $ }}'
+        key: '{{ tpl .Values.global.authClientSecretKey $ }}'
+
+  # Wait until Redis answers before starting. A worker that starts first gets
+  # "connection refused", reconnects, reports ready, and then never consumes its
+  # queue (seen on fresh installs where Redis comes up a few seconds later).
+  initContainers:
+    - name: redis-checker
+      image: redis:7-alpine
+      imagePullPolicy: IfNotPresent
+      command: ['sh', '-c']
+      args:
+        - >-
+          until [ "$(redis-cli -h {{ tpl .Values.global.redisInstallationName $ }} -p 6379 ping 2>/dev/null)" = "PONG" ];
+          do echo "waiting for redis"; sleep 2; done
 
   postgresCheckerInit:
     enabled: true
@@ -1357,7 +2209,7 @@ celeryWorker:
   replicaCount: 1
   image:
     repository: openg2p/openg2p-registry-celery
-    tag: "1.2.2"
+    tag: "develop"
     pullPolicy: Always
 
   # Celery Worker is the largest variable-load component in the chart. It
@@ -1386,9 +2238,17 @@ celeryWorker:
     REGISTRY_CELERY_WORKERS_DB_POOL_PRE_PING: true
     REGISTRY_CELERY_WORKERS_DB_POOL_RECYCLE: 1800
 
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_DRIVER: 'postgresql+asyncpg'
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_USERNAME: '{{ .Values.global.masterDataDBUser }}'
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_HOSTNAME: '{{ .Values.global.postgresqlHost }}'
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_PORT: '{{ .Values.global.registryDBPort }}'
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_DBNAME: '{{ .Values.global.masterDataDB }}'
+    # Master Data reads (see global.masterDataReadMode).
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
     REGISTRY_CELERY_WORKERS_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
-    REGISTRY_CELERY_WORKERS_MASTER_DATA_TOKEN_URL: "{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/token"
-    REGISTRY_CELERY_WORKERS_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.pmSeedClientId $ }}'
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_TOKEN_URL: '{{ tpl .Values.global.masterDataTokenUrl $ }}'
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
+    REGISTRY_CELERY_WORKERS_CATALOGUE_RELEASE: '{{ .Values.global.catalogueRelease }}'
     REGISTRY_CELERY_WORKERS_WEBSUB_BASE_URL: '{{ tpl .Values.global.websubBaseUrl $ }}'
 
     REGISTRY_CELERY_WORKERS_CELERY_BROKER_URL: "redis://{{ tpl .Values.global.redisInstallationName $ }}:6379/0"
@@ -1456,10 +2316,33 @@ celeryWorker:
     NOTIFICATION_ENABLED: '{{ .Values.global.notificationEnabled }}'
     NOTIFICATION_PROVIDER: '{{ .Values.global.notificationProvider }}'
     NOTIFICATION_PROVIDER_URL: '{{ tpl .Values.global.notificationProviderUrl $ }}'
+    NOTIFICATION_PROVIDER_TIMEOUT_MS: '{{ .Values.global.notificationProviderTimeoutMs }}'
     NOTIFICATION_WORKFLOWS: '{{ .Values.global.notificationWorkflows }}'
     NOTIFICATION_STAFF_PORTAL_BASE_URL: '{{ tpl (.Values.global.staffPortalBaseUrl | default "") $ }}'
 
+    # Activity registers: pull form submissions from ODK Central and append them
+    # as activities, every five minutes (the beat's activity_odk_pull_frequency).
+    # Off by default; on only for a registry whose activities are collected with
+    # ODK. Also needs the ODK login (envVarsFrom below) and the form's mapping
+    # activated in the registry database (g2p_activity_odk_forms).
+    REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_ENABLED: "false"
+    # The ODK Central installed with commons-services, in the same namespace.
+    REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_BASE_URL: "http://commons-services-odk-central-backend"
+
   envVarsFrom:
+    # ODK Central login for the activity pull above, from a Secret the operator
+    # creates (keys username, password). Optional: without it the pods start,
+    # and the pull (if switched on) fails to log in.
+    REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_USERNAME:
+      secretKeyRef:
+        name: '{{ .Release.Name }}-odk-credentials'
+        key: username
+        optional: true
+    REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_PASSWORD:
+      secretKeyRef:
+        name: '{{ .Release.Name }}-odk-credentials'
+        key: password
+        optional: true
     REGISTRY_CELERY_WORKERS_MINIO_ACCESS_KEY:
       secretKeyRef:
         name: '{{ tpl .Values.global.minioSecret $ }}'
@@ -1480,12 +2363,15 @@ celeryWorker:
       secretKeyRef:
         name: '{{ tpl .Values.global.registryDBSecret $ }}'
         key: '{{ tpl .Values.global.registryDBUserPasswordKey $ }}'
-    REGISTRY_CELERY_WORKERS_PARTNER_MGMT_ADMIN_CLIENT_SECRET:
+    REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_PASSWORD:
       secretKeyRef:
-        name: '{{ tpl .Values.global.pmSeedClientId $ }}'
-        key: client_secret
-        optional: true
+        name: '{{ tpl .Values.global.masterDataDBSecret $ }}'
+        key: '{{ tpl .Values.global.masterDataDBUserPasswordKey $ }}'
     REGISTRY_CELERY_WORKERS_MASTER_DATA_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.authClientSecret $ }}'
+        key: '{{ tpl .Values.global.authClientSecretKey $ }}'
+    REGISTRY_CELERY_WORKERS_PARTNER_MGMT_ADMIN_CLIENT_SECRET:
       secretKeyRef:
         name: '{{ tpl .Values.global.pmSeedClientId $ }}'
         key: client_secret
@@ -1495,6 +2381,39 @@ celeryWorker:
         name: '{{ tpl .Values.global.notificationApiKeySecret $ }}'
         key: '{{ .Values.global.notificationApiKeySecretKey }}'
         optional: true
+
+  # Wait until Redis answers before starting. A worker that starts first gets
+  # "connection refused", reconnects, reports ready, and then never consumes its
+  # queue (seen on fresh installs where Redis comes up a few seconds later).
+  initContainers:
+    - name: redis-checker
+      image: redis:7-alpine
+      imagePullPolicy: IfNotPresent
+      command: ['sh', '-c']
+      args:
+        - >-
+          until [ "$(redis-cli -h {{ tpl .Values.global.redisInstallationName $ }} -p 6379 ping 2>/dev/null)" = "PONG" ];
+          do echo "waiting for redis"; sleep 2; done
+
+  # A worker can stay "Running" while it consumes nothing; Kubernetes only knows
+  # the process is alive. Ask the worker itself: if it stops answering a Celery
+  # ping, it is restarted.
+  # The probe starts a fresh Python process that imports the whole Celery app
+  # (several seconds of CPU on a small node) and then waits up to 10s for the
+  # ping reply, so it is run sparingly and given generous headroom: a worker is
+  # only restarted after ~10 minutes of not answering, never because one probe
+  # was slow while the worker was busy with a large batch.
+  livenessProbe:
+    enabled: true
+    exec:
+      command:
+        - sh
+        - -c
+        - celery -A "$CELERY_APP" inspect ping -d "celery@$HOSTNAME" --timeout 10 2>/dev/null | grep -q OK
+    initialDelaySeconds: 120
+    periodSeconds: 120
+    timeoutSeconds: 60
+    failureThreshold: 5
 
   postgresCheckerInit:
     enabled: true
@@ -1528,6 +2447,27 @@ celeryWorker:
     create: false
     name: ""
 
+  # Sample activities (demo installs). Setting
+  #   envVars.REGISTRY_CELERY_WORKERS_ACTIVITY_LOAD_SAMPLE_DATA: "true"
+  # (with dbSeed.enabled) adds the `<release>-activity-samples` post-install/
+  # post-upgrade hook Job (templates/activity-samples/job.yaml, weight 20: after
+  # db-seed, before sanity). It runs this worker's image with this worker's env,
+  # waits for db-seed's activity types (REGISTRY_CELERY_WORKERS_ACTIVITY_SAMPLES_WAIT_SECONDS,
+  # default 600), loads every activity register's samples and FAILS the release
+  # if any register's samples cannot be loaded — its log names each register and
+  # the error (e.g. a code missing from a Master Data list). The beat task
+  # activity_sample_data_worker remains as an idempotent backstop; a per-register
+  # advisory lock stops the two loading the same samples at once.
+  activitySamplesJob:
+    backoffLimit: 0
+    activeDeadlineSeconds: 1800
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+
 redis:
   enabled: true
   architecture: standalone
@@ -1559,6 +2499,38 @@ keycloak-init:
     existingSecretKey: 'admin-password'
   suffix: '{{ .Release.Namespace }}'
   realms:
+    # ── The `agent` realm ──────────────────────────────────────────────────
+    # Created alongside `staff` and for the same reason: without it the agent
+    # portal has nothing to authenticate against, and neither the agent UI nor
+    # the agent API can be used at all. keycloak-init is idempotent, so this is
+    # safe to re-run and safe if the realm already exists.
+    #
+    # ── The `agent` realm ──────────────────────────────────────────────────
+    # The realm and its confidential `agent-portal` client are owned by
+    # commons-services, exactly as `staff`/`staff-portal` are: the client is
+    # confidential and iam-agent-portal-api is its only consumer, so the client
+    # and the Secret holding its secret must be created by the release that
+    # configures that API. Only the demo user is added here, mirroring the demo
+    # staff users below.
+    agent:
+      users:
+        # Demo agent, mirroring the demo staff users below. Real deployments
+        # create their own agents and should change this password.
+        #
+        # NOTE: keycloak-init does not reset an existing user's password, and
+        # the realm lives in the Keycloak DB (commons), which outlives a
+        # registry reinstall. Changing this value only takes effect on a realm
+        # that does not yet have this user.
+        - username: agent
+          firstName: Field
+          lastName: Agent
+          email: agent@email.com
+          password: '{{ .Values.global.agentUserPassword }}'
+          enabled: true
+          clientRoleMappings:
+            agent-portal:
+              - "register:issue_credential"
+              - "register:verify_credential"
     staff:
       clients:
         # Per-release client inside the shared `staff` realm. clientId is
@@ -1604,106 +2576,8 @@ keycloak-init:
             '{{ .Release.Name }}-staff-portal':
               - "Operations Administrator"
               - "Technical Administrator"
-        - username: alex.carter
-          firstName: Alex
-          lastName: Carter
-          email: alex.carter@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: maya.reed
-          firstName: Maya
-          lastName: Reed
-          email: maya.reed@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: nina.patel
-          firstName: Nina
-          lastName: Patel
-          email: nina.patel@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: omar.sheikh
-          firstName: Omar
-          lastName: Sheikh
-          email: omar.sheikh@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: zara.khan
-          firstName: Zara
-          lastName: Khan
-          email: zara.khan@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: chipo.banda
-          firstName: Chipo
-          lastName: Banda
-          email: chipo.banda@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: tendai.moyo
-          firstName: Tendai
-          lastName: Moyo
-          email: tendai.moyo@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: hana.bekele
-          firstName: Hana
-          lastName: Bekele
-          email: hana.bekele@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: tesfaye.mekonnen
-          firstName: Tesfaye
-          lastName: Mekonnen
-          email: tesfaye.mekonnen@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
-        - username: mwansa.tembo
-          firstName: Mwansa
-          lastName: Tembo
-          email: mwansa.tembo@email.com
-          password: '{{ .Values.global.aweApproverUserPassword }}'
-          enabled: true
-          clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
-              - "Operations Administrator"
-              - "Technical Administrator"
+        # The demo staff users (alex.carter, nina.patel, ...) are sample data:
+        # db-seed creates them with Load Sample Data (dbSeed.sampleStaffUsers).
 
 idgenerator:
   enabled: true
@@ -1786,11 +2660,11 @@ idgenerator:
 #   runE2e=false (default) → smoke only (partner-api liveness + DCI route). Needs
 #     nothing else — no PM, no CM, no auth, no data created.
 #   runE2e=true → also the signed DCI search round-trip. Seeds the shared sanity
-#     partner into Partner Management (key) and the Consent Manager (binding +
-#     policy) first, then signs a DCI envelope + consent JWS and asserts the
-#     response is permitted and clamped. Needs reachable PM + CM + the seed
-#     clients' Keycloak roles (partner_manager on PM, CONSENT_MANAGER_ADMIN on CM),
-#     and the enforcement switches ON to exercise consent (global.*Enabled).
+#     partner into Partner Management (key + access policy for this registry's
+#     data controller) first, then signs a DCI envelope + consent JWS and asserts
+#     the response is permitted and clamped. Needs reachable PM + CM, the PM seed
+#     client's partner_manager role (global.pmSeedClientId), and the enforcement
+#     switches ON to exercise consent (global.*Enabled).
 sanity:
   # On by default. A bare platform install carries no sample and no bulk data —
   # every dbSeed loader below is off — so the smoke suite is the ONLY thing that
@@ -1801,7 +2675,7 @@ sanity:
   enabled: true
   image:
     repository: openg2p/openg2p-registry-sanity-tests
-    tag: 1.2.2
+    tag: develop
     pullPolicy: Always
   # In-cluster partner-api Service URL (no ingress path prefix), :80.
   partnerBaseUrl: 'http://{{ .Release.Name }}-partner-api'
@@ -1818,15 +2692,20 @@ sanity:
   # green; a dependency that IS configured and then breaks now fails.
   failOnError: true
   readinessTimeout: 180
-  # The consent object's audience (== the CM binding audience) + the registry's
-  # controller id (== data_controller). Kept stable so the binding is reused.
-  # Variant-neutral: this is the PLATFORM's fixture, and every variant inherits
-  # it. They were named for the farmer registry, which is where they were first
-  # written, not because anything farmer-specific reads them.
-  cmAudience: OPENG2P_SANITY_PARTNER
+  # ── Agent Portal / VC issuance ──────────────────────────────────────────
+  # The VC tests skip unless the Agent Portal is enabled AND an agent password
+  # is supplied: the agent realm is provisioned outside this chart, so the suite
+  # cannot create its own identity there the way it does for staff.
+  agentUsername: sanity-agent
+  agentPassword: ""
+  # National (foundational) ID the VC e2e issues against.
+  vcNationalId: TEST_SANITY_VC_0001
+
+  # The registry's controller id (== data_controller of the consent and of the
+  # seeded PM policy) when global.consentDataController is empty.
   controllerId: openg2p-sanity-controller
-  # DCI envelope sender id — PARTNER_<UPPER> must equal the PM partner reference
-  # (PARTNER_CM_SANITY), i.e. sender "cm_sanity".
+  # DCI envelope sender id, also the consent object's `aud` — PARTNER_<UPPER>
+  # must equal the PM partner id (PARTNER_CM_SANITY), i.e. sender "cm_sanity".
   dciSenderId: cm_sanity
   regType: Individual
   regRecordType: 'spdci-extensions-dci:Individual'
@@ -1838,24 +2717,23 @@ sanity:
   # appears in no seeded sample data, so the e2e only ever matches its own record.
   # data_seed.py builds the record from this same value, so the two cannot drift.
   searchText: SANITY-INDIVIDUAL-0001
-  # Scopes the seeded CM policy allows + the consent object requests.
-  #
-  # These MUST be top-level keys of THIS register's outgoing DCI template:
-  # clamping is a strict allow-list over the rendered record's top-level keys, so
-  # a scope naming anything else silently clamps every record to {}. There is no
-  # sub-field granularity — a scope carries everything nested under it. The values
-  # below are the reference Individual register's; a variant that ships a
-  # different template must override them (farmer-registry does).
-  dataScopes: "demographic_info"
-  # Scopes deliberately NOT consented to; the e2e asserts these never come back.
-  deniedScopes: "member_identifier"
-  # The reference Individual register (must match g2p_register_definitions.sql).
-  # Used to find the register's bound AWE change-request policy and to raise the
-  # CR. NB the KEY is still named farmerRegisterId — renaming it means changing
-  # the SANITY_FARMER_REGISTER_ID env in _helpers.tpl, cfg.farmer_register_id in
-  # the sanity suite, and farmer-registry's override, so it is left for a
-  # coordinated change rather than half-renamed here.
-  farmerRegisterId: a0000000-0000-4000-8000-000000000001
+  # Data scopes the seeded PM policy allows + the consent object requests:
+  # names from the registry's data scope catalogue (GET /partner/data_scopes;
+  # one scope per register section by default, plus any the extension ships).
+  # A bare name is prefixed with the consent data controller ID. The registry
+  # filters each record to the scopes' fields before rendering it. The e2e
+  # asserts the seeded first/last name and birth date come back, so these must
+  # cover them. The values below are the reference Individual register's; a
+  # variant must override them.
+  dataScopes: "individual_demographic_details"
+  # Scopes deliberately NOT consented to; the e2e asserts the seeded values of
+  # their fields never come back.
+  deniedScopes: "individual_identifier"
+  # The register the CR is raised against — used to find its bound AWE
+  # change-request policy. Empty = the reference Individual register
+  # (a0000000-0000-4000-8000-000000000001, g2p_register_definitions.sql).
+  # Deprecated: the old key sanity.farmerRegisterId is still honoured when this is empty.
+  registerId: ""
   # UI coordinates the change-request payload carries. Optional — set if the
   # deployment's metadata requires a specific tab/section.
   crTabId: "individual_info_tab"
@@ -1912,12 +2790,87 @@ sanity:
       cpu: 500m
       memory: 256Mi
 
+# ---------------------------------------------------------------------------
+# Superset dashboards (templates/dashboards/). A post-install/upgrade hook Job
+# imports the registry's dashboard bundle into the namespace's shared Superset
+# (commons-services). Off here: the platform ships no dashboards. A registry
+# turns it on and supplies its bundle, a Superset dashboard export ZIP, in a
+# ConfigMap created as a hook with a weight below 50.
+#
+# Several installs can share one Superset. The Job rewrites the bundle for the
+# release: new UUIDs derived from the release name, the connection named after
+# the release, and each dashboard title prefixed "<release> · ". Give releases
+# names that say which install they are (fr-oromia, fr-amhara).
+dashboards:
+  enabled: false
+  bundle:
+    configMap: '{{ .Release.Name }}-dashboard-bundle'
+    key: dashboards.zip
+  # The same Superset version as the namespace's Superset.
+  image:
+    repository: apachesuperset.docker.scarf.sh/apache/superset
+    tag: 4.0.1
+  # Superset account that owns the imported assets. A Keycloak-only Superset has
+  # no local users, so the Job creates it. It cannot sign in through the UI, but
+  # can use the REST API with the password below.
+  supersetAdmin: svc-importer
+  # That account's password. Needed for embedding (enableEmbedding) and by G2P
+  # Insights. Generated on the first install and kept: whichever of the
+  # registries and Insights installs first creates it, the others use it, which
+  # is why all default to the same name and key. With no name, the Job uses a
+  # random password and the REST API stays closed to the account.
+  supersetAdminPasswordSecret:
+    generate: true
+    name: openg2p-insights-superset-svc
+    key: password
+  # Superset's own configuration. The Job runs Superset's CLI and ORM, so it has
+  # to reach the same metadata database Superset uses. Defaults match the
+  # commons-services Superset.
+  superset:
+    # In-cluster base URL, for the health check and the embedding calls.
+    url: http://commons-services-superset:8088
+    # Superset is another release and analytics is optional: when Superset does
+    # not answer, the Job skips the import and the install goes on. True fails
+    # the install instead.
+    required: false
+    waitAttempts: 60
+    waitSeconds: 5
+    # Secret with Superset's DB_HOST/DB_NAME/DB_USER/DB_PASS.
+    envFromSecret: commons-services-superset-env
+    # DB_PASS is empty in that Secret; the Superset chart keeps it in this one.
+    dbPasswordSecret:
+      name: superset-db-user
+      key: superset-db-user-password
+    # Secret with superset_config.py, and the bootstrap script the Superset
+    # deployment runs first (it installs authlib for AUTH_OAUTH). Empty
+    # bootstrapKey skips it.
+    configSecret: commons-services-superset-config
+    configKey: superset_config.py
+    bootstrapKey: superset_bootstrap.sh
+    # Give each imported dashboard an embedded UUID, so G2P Insights can show it.
+    enableEmbedding: true
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      memory: 2Gi
+
 # OpenG2P Registry Connector (API / worker / beat). Off by default.
 # Hostname, DB/Redis hosts and partner API service live under global: above.
 registryConnector:
   enabled: false
+  # The subchart is aliased registryConnector, and its resource names default to
+  # the chart name: without this they would be <release>-registryConnector-*,
+  # which Kubernetes rejects (upper case). Gives <release>-connector-api etc.
+  nameOverride: connector
+  postgresCheckerInit:
+    image: jbergknoff/postgresql-client:latest
   postgres-init:
     enabled: true
+    # The registry's own postgres-init is <release>-postgres-init: the
+    # connector's must not take the same names (ServiceAccount, Job, ...).
+    nameOverride: connector-postgres-init
     postgresql:
       host: commons-postgresql
       port: 5432

@@ -3,6 +3,9 @@ name: Build & Publish
 # Thin caller: all versioning/build/publish logic lives in
 # openg2p/openg2p-packaging@v1. This file declares only what THIS repo contains.
 #
+# These images are the BASE for the variant registries, which build FROM
+# them -- so their names are load-bearing.
+#
 # build-publish does NOT npm-publish widgets. On a release line (N.N / RC),
 # npm-publish-ui-widgets.yml publishes --tag dev and pins staff-ui first;
 # this workflow waits so the staff-ui image is built from that pin. A -dev
@@ -132,17 +135,17 @@ jobs:
               {
                 "arg": "FASTAPI_COMMON_REF",
                 "repo": "https://github.com/openg2p/openg2p-fastapi-common",
-                "ref": "1.3.0"
+                "ref": "develop"
               },
               {
                 "arg": "IAM_CORE_REF",
                 "repo": "https://github.com/openg2p/iam",
-                "ref": "1.4.4"
+                "ref": "develop"
               },
               {
                 "arg": "NOTIFICATION_REF",
                 "repo": "https://github.com/openg2p/notifications",
-                "ref": "1.0.0"
+                "ref": "develop"
               }
             ]
           },
@@ -154,12 +157,17 @@ jobs:
               {
                 "arg": "FASTAPI_COMMON_REF",
                 "repo": "https://github.com/openg2p/openg2p-fastapi-common",
-                "ref": "1.3.0"
+                "ref": "develop"
               },
               {
                 "arg": "IAM_CORE_REF",
                 "repo": "https://github.com/openg2p/iam",
-                "ref": "1.4.4"
+                "ref": "develop"
+              },
+              {
+                "arg": "NOTIFICATION_REF",
+                "repo": "https://github.com/openg2p/notifications",
+                "ref": "develop"
               }
             ]
           },
@@ -171,12 +179,39 @@ jobs:
               {
                 "arg": "FASTAPI_COMMON_REF",
                 "repo": "https://github.com/openg2p/openg2p-fastapi-common",
-                "ref": "1.3.0"
+                "ref": "develop"
               },
               {
                 "arg": "IAM_CORE_REF",
                 "repo": "https://github.com/openg2p/iam",
-                "ref": "1.4.4"
+                "ref": "develop"
+              },
+              {
+                "arg": "NOTIFICATION_REF",
+                "repo": "https://github.com/openg2p/notifications",
+                "ref": "develop"
+              }
+            ]
+          },
+          {
+            "name": "agent-portal-api",
+            "repo": "openg2p/openg2p-registry-agent-portal-api",
+            "dockerfile": "docker/agent-portal-api/Dockerfile",
+            "pins": [
+              {
+                "arg": "FASTAPI_COMMON_REF",
+                "repo": "https://github.com/openg2p/openg2p-fastapi-common",
+                "ref": "develop"
+              },
+              {
+                "arg": "IAM_CORE_REF",
+                "repo": "https://github.com/openg2p/iam",
+                "ref": "develop"
+              },
+              {
+                "arg": "NOTIFICATION_REF",
+                "repo": "https://github.com/openg2p/notifications",
+                "ref": "develop"
               }
             ]
           },
@@ -188,17 +223,17 @@ jobs:
               {
                 "arg": "FASTAPI_COMMON_REF",
                 "repo": "https://github.com/openg2p/openg2p-fastapi-common",
-                "ref": "1.3.0"
+                "ref": "develop"
               },
               {
                 "arg": "IAM_CORE_REF",
                 "repo": "https://github.com/openg2p/iam",
-                "ref": "1.4.4"
+                "ref": "develop"
               },
               {
                 "arg": "NOTIFICATION_REF",
                 "repo": "https://github.com/openg2p/notifications",
-                "ref": "1.0.0"
+                "ref": "develop"
               }
             ]
           },
@@ -224,13 +259,19 @@ jobs:
             "repo": "openg2p/openg2p-registry-staff-ui",
             "dockerfile": "ui/staff-ui/Dockerfile",
             "context": "ui/staff-ui"
+          },
+          {
+            "name": "agent-ui",
+            "repo": "openg2p/openg2p-registry-agent-ui",
+            "dockerfile": "ui/agent-ui/Dockerfile",
+            "context": "ui/agent-ui"
           }
         ]
 
       chart-path: helm/openg2p-registry
 
       chart-image-paths: |
-        [".staffApi.image.tag",".partnerApi.image.tag",".beneApi.image.tag",".celeryWorker.image.tag",".celeryBeat.image.tag",".dbSeed.image.tag",".staffUi.image.tag",".sanity.image.tag"]
+        [".staffApi.image.tag",".partnerApi.image.tag",".beneApi.image.tag",".agentPortalApi.image.tag",".celeryWorker.image.tag",".celeryBeat.image.tag",".dbSeed.image.tag",".staffUi.image.tag",".agentPortalUi.image.tag",".sanity.image.tag"]
 
       packaging-ref: v1
 

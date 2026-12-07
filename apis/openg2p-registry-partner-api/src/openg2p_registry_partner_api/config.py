@@ -38,7 +38,13 @@ class Settings(ExtSettings):
         "foundational_id",
         "record_name",
         "record_status",
-        "search_text"
+        "search_text",
+        "marital_status",
+        "income_level",
+        "education_level",
+        "residency_status",
+        "disability_status",
+        "displacement_status"
     ]
 
     # DCI id type -> register column. The column must also be allowlisted.
@@ -47,6 +53,15 @@ class Settings(ExtSettings):
         "UIN": "foundational_id",
         "FID": "functional_record_id",
     }
+
+    # Under a person's consent, every record an entity register returns must be
+    # that person's. By default a record is the person's when its
+    # foundational_id (the national ID) or functional_record_id is the
+    # consent's subject: right for a register of people. A register whose
+    # records belong to a person rather than being one (a Livestock Registry's
+    # animals, kept by a farmer) names the columns that hold that person,
+    # per register mnemonic, e.g. {"Animal": ["owner_national_id", "owner_farmer_id"]}.
+    dci_consent_subject_fields: dict[str, list[str]] = {}
 
     # ------------------------------------------------------------------
     # Partner signature verification (transport) + Consent enforcement
@@ -66,7 +81,14 @@ class Settings(ExtSettings):
     signature_validation_enabled: bool = True
     consent_enforcement_enabled: bool = True
 
-    # Crypto backend selector (openg2p-fastapi-common CryptoFactory):
+    # Every partner API call that returns or accepts data is signed (DCI search,
+    # /ingest_data, activity append/correct, POST /partner/data_scopes) and
+    # checked under signature_validation_enabled. GET /partner/data_scopes is
+    # the one unsigned read (no body to sign); it is off by default — partners
+    # use the signed POST. Turn on only to publish the catalogue openly.
+    data_scopes_public_get_enabled: bool = False
+
+    # Crypto backend selector (openg2p-fastapi-common build_crypto_helper):
     #   "partner-mgmt" -> verify partner keys fetched from Partner Management
     #                     (GET {partner_mgmt_api_url}/keys/{reference_id}).
     #   "keymanager"   -> legacy Mosip Keymanager service (kept selectable,
@@ -84,6 +106,28 @@ class Settings(ExtSettings):
     # Consent Manager (PDP) — the /validate endpoint the registry (PEP) calls.
     consent_manager_url: str = ""  # e.g. http://consent-manager-partner-api
     consent_manager_timeout: float = 5.0
+    # This registry's data-controller ID in the Consent Manager (e.g.
+    # "social-registry"). Sent with every /validate so CM uses this registry's
+    # grant in a consent that covers several registries.
+    consent_data_controller: str = ""
+    # A search without a consent: the registry asks the CM for the consent it
+    # holds for the partner and the subject searched (an idtype-value search).
+    # The CM matches subject ID types exactly: map the search's identifier
+    # type to the consent's subject ID type. JSON in env, e.g.
+    # {"UIN": "FAYDA_FAN"}; a type not listed is sent as is.
+    consent_subject_id_types: dict[str, str] = {}
+
+    # Summaries across subjects (an activity register's aggregates searched with
+    # no subject_id, e.g. every worker's monthly attendance for a benefit run).
+    # Off unless the registry operator lists the partner here: sender_id → the
+    # data scopes it may receive (scope IDs from the data scope catalogue,
+    # GET /partner/data_scopes; a bare name means this registry's scope).
+    # There is no per-person consent for such a search, so these scopes
+    # replace the Consent Manager's for it, at their current versions; the
+    # signature is still verified. JSON in env, e.g.
+    # {"benefits-system": ["crop-sown-registry.crop_season"]}.
+    dci_bulk_aggregate_partners: dict[str, list[str]] = {}
+    dci_bulk_aggregate_max_page_size: int = 500
 
     # Keymanager settings
     keymanager_api_base_url: str = ""

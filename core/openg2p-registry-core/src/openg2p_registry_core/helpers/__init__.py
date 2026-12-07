@@ -3,10 +3,6 @@ from .awe_helper import AWEClientError, AweHelper
 from .notification import NotificationHelper, NotificationWorkflow
 from .registrant_contact import RegistrantContact, resolve_registrant_contact
 from .document import DocumentBucket, DocumentHandler, get_document_handler
-from .master_data import (
-    MasterDataClient,
-    get_master_data_settings,
-)
 from .partner_management import (
     PartnerManagementClient,
     RegisteredPartner,
@@ -23,3 +19,12 @@ from .template_helper import TemplateHelper
 from .websub_helper import WebsubHelper
 from .register_field_metadata import iter_register_orm_field_metadata
 from .data_policy_keycloak_helper import DataPolicyKeycloakHelper
+from .master_data_client import (
+    MasterDataClient,
+    MasterDataError,
+    MasterDataNotFound,
+    MasterDataUnavailable,
+    get_master_data_client,
+    master_data_read_mode,
+    set_master_data_client,
+)

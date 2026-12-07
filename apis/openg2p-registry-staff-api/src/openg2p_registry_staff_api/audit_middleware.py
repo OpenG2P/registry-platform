@@ -17,6 +17,13 @@ Audit policy (v2):
   Anonymous + outcome 2xx (legitimate public endpoint)      | NO
   Anonymous + outcome non-2xx, audit_anonymous_failures=true| YES (anon)
   Health probes / OpenAPI surfaces / OPTIONS preflight      | NO
+  Paths in `skip_paths` (the portal's per-page config loads)| NO
+  Service caller (request.state.audit_actor set), any outcome| YES
+
+Server-to-server endpoints that authenticate without a JWT (e.g. the AWE
+decision webhook, HMAC-signed) set `request.state.audit_actor` to a service
+actor dict once the caller is verified, so their successful calls are
+audited too.
 
 For 403 (Forbidden) responses the JWT was definitely valid (ResolvePermissionMiddleware
 validated it before raising the perms error), so we decode the bearer
@@ -136,6 +143,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
         client_id: str | None = None,
         state_key: str = "auth",
         audit_anonymous_failures: bool = True,
+        skip_paths: list[str] | tuple[str, ...] = (),
     ):
         super().__init__(app)
         self._url = (audit_manager_url or "").rstrip("/")
@@ -146,7 +154,12 @@ class AuditMiddleware(BaseHTTPMiddleware):
         self._client_id = client_id
         self._state_key = state_key
         self._audit_anonymous_failures = audit_anonymous_failures
+        self._skip_paths = _SKIP_PATHS | frozenset(skip_paths or ())
         self._client: httpx.AsyncClient | None = None
+        # Strong references to in-flight emissions: the event loop keeps only
+        # weak references to tasks, so an unreferenced task can be collected
+        # before it runs.
+        self._tasks: set[asyncio.Task] = set()
 
         if self._enabled:
             _logger.info(
@@ -171,11 +184,23 @@ class AuditMiddleware(BaseHTTPMiddleware):
         return self._client
 
     def _match_route(self, request: Request) -> Any | None:
-        """Match the request to its FastAPI route (mirrors ResolvePermissionMiddleware)."""
+        """The route FastAPI matched for this request.
+
+        Routing records it in the request scope while the request is handled
+        (``scope["route"]``). Re-matching ``app.router.routes`` is only a
+        fallback: since FastAPI wraps each included router (``_IncludedRouter``),
+        the first full match there is the wrapper, which has no endpoint.
+        """
+        route = request.scope.get("route")
+        if getattr(route, "endpoint", None) is not None:
+            return route
         router = getattr(request.app, "router", None)
         for route in getattr(router, "routes", []):
-            match, _ = route.matches(request.scope)
-            if match == Match.FULL:
+            try:
+                match, _ = route.matches(request.scope)
+            except Exception:  # a route type that cannot match this scope
+                continue
+            if match == Match.FULL and getattr(route, "endpoint", None) is not None:
                 return route
         return None
 
@@ -197,7 +222,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
         # Skip-list checks apply to both success and failure paths.
         if self._enabled \
                 and request.method != "OPTIONS" \
-                and request.url.path not in _SKIP_PATHS:
+                and request.url.path not in self._skip_paths:
             self._maybe_emit(request, response, raised)
 
         if raised is not None:
@@ -207,6 +232,9 @@ class AuditMiddleware(BaseHTTPMiddleware):
     def _maybe_emit(self, request: Request, response, raised) -> None:
         """Decide whether to emit, build the event, fire-and-forget."""
         principal = getattr(request.state, self._state_key, None)
+        service_actor = getattr(request.state, "audit_actor", None)
+        if not isinstance(service_actor, dict):
+            service_actor = None
 
         # If the inner stack raised, treat this as outcome=failure / 500.
         # The actor may still be available (auth ran successfully and a
@@ -220,8 +248,8 @@ class AuditMiddleware(BaseHTTPMiddleware):
             is_success = 200 <= status_code < 300
 
         # Audit decision
-        if principal is not None:
-            pass  # authenticated — always audit
+        if principal is not None or service_actor is not None:
+            pass  # authenticated (user or verified service caller) — always audit
         elif (not is_success) and self._audit_anonymous_failures:
             pass  # rejected anonymous — audit per v2 policy
         else:
@@ -229,11 +257,17 @@ class AuditMiddleware(BaseHTTPMiddleware):
 
         try:
             route = self._match_route(request)
-            actor = self._build_actor(request, principal, response, status_code)
+            actor = (
+                self._build_actor(request, principal, response, status_code)
+                if principal is not None or service_actor is None
+                else {**service_actor, "ip": service_actor.get("ip") or _client_ip(request)}
+            )
             event = self._build_event(
                 request, response, status_code, actor, route, raised
             )
-            asyncio.create_task(self._emit(event))
+            task = asyncio.create_task(self._emit(event))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
         except Exception:
             _logger.exception("AuditMiddleware: failed to build event; skipping")
 
