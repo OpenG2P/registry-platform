@@ -1,4 +1,5 @@
 # Single-node Garage for the functional gate (not for production).
+# Aligned with openg2p/garage chart appVersion v2.2.0 / commons defaults.
 # Paths match the named volumes mounted in docker-compose.gate.yaml.
 
 metadata_dir = "/var/lib/garage/meta"

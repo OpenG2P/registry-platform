@@ -29,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
 from ..config import Settings
+from ..utils import pg_index_name
 
 _config = Settings.get_config(strict=False)
 _logger = logging.getLogger("g2p-activity-partition-service")
@@ -203,26 +204,26 @@ class G2PActivityPartitionService(BaseService):
                 )
             await conn.execute(
                 text(
-                    f'CREATE INDEX IF NOT EXISTS "idx_{table_name}_search_text_trigram" ON "{table_name}" '
-                    "USING gin (search_text gin_trgm_ops)"
+                    f'CREATE INDEX IF NOT EXISTS "{pg_index_name(f"idx_{table_name}_search_text_trigram")}" '
+                    f'ON "{table_name}" USING gin (search_text gin_trgm_ops)'
                 )
             )
             await conn.execute(
                 text(
-                    f'CREATE INDEX IF NOT EXISTS "idx_{table_name}_context_occurred" ON "{table_name}" '
-                    "(context_id, occurred_at)"
+                    f'CREATE INDEX IF NOT EXISTS "{pg_index_name(f"idx_{table_name}_context_occurred")}" '
+                    f'ON "{table_name}" (context_id, occurred_at)'
                 )
             )
             await conn.execute(
                 text(
-                    f'CREATE INDEX IF NOT EXISTS "idx_{table_name}_subject_ancestors" ON "{table_name}" '
-                    "USING gin (subject_ancestor_record_ids jsonb_path_ops)"
+                    f'CREATE INDEX IF NOT EXISTS "{pg_index_name(f"idx_{table_name}_subject_ancestors")}" '
+                    f'ON "{table_name}" USING gin (subject_ancestor_record_ids jsonb_path_ops)'
                 )
             )
             await conn.execute(
                 text(
-                    f'CREATE INDEX IF NOT EXISTS "idx_{table_name}_geo_dimensions" ON "{table_name}" '
-                    "USING gin (geo_dimensions jsonb_path_ops)"
+                    f'CREATE INDEX IF NOT EXISTS "{pg_index_name(f"idx_{table_name}_geo_dimensions")}" '
+                    f'ON "{table_name}" USING gin (geo_dimensions jsonb_path_ops)'
                 )
             )
             await conn.execute(text(_GUARD_FUNCTION))

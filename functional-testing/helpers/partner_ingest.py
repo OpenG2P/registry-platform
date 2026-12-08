@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from assertions.response import assert_success
 from helpers.http import StaffClient
 from helpers.lists import as_list, first_id
+from helpers.partner_consent_keys import DEFAULT_KID, DEFAULT_SENDER_ID
+from helpers.partner_dci import partner_private_key
+from helpers.partner_signing import alg_for_key, sign_detached_payload
 
 DCI_DATA_MODEL_ID = "d0000000-0000-4000-8000-000000000001"
 
@@ -68,13 +72,25 @@ def ensure_dci_incoming_key_path(staff: StaffClient) -> str:
     return str(kid)
 
 
-def build_partner_ingest_body(*, message_id: str, sender: str = "func-partner") -> dict[str, Any]:
+def build_partner_ingest_body(
+    *,
+    message_id: str,
+    sender: str = DEFAULT_SENDER_ID,
+) -> dict[str, Any]:
+    payload = {
+        "source": "functional-testing",
+        "note": "tier3 partner ingest",
+    }
+    priv = partner_private_key()
+    kid = os.environ.get("FUNC_PM_KID", DEFAULT_KID).strip() or DEFAULT_KID
     return {
         "message_id": message_id,
         "sender": sender,
-        "signature": "func-tier3-unsigned",
-        "payload": {
-            "source": "functional-testing",
-            "note": "tier3 partner ingest",
-        },
+        "signature": sign_detached_payload(
+            payload,
+            priv,
+            kid,
+            alg=alg_for_key(priv),
+        ),
+        "payload": payload,
     }
