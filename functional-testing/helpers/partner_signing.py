@@ -30,15 +30,19 @@ def sign_consent_jws(claims: dict, priv, kid: str, alg: str = "EdDSA") -> str:
     return PyJWS().encode(_canonical(claims), priv, algorithm=alg, headers={"kid": kid})
 
 
-def sign_dci_envelope(header: dict, message: dict, priv, kid: str, alg: str = "EdDSA") -> str:
+def sign_detached_payload(payload: dict, priv, kid: str, alg: str = "EdDSA") -> str:
     full = PyJWS().encode(
-        _canonical({"header": header, "message": message}),
+        _canonical(payload),
         priv,
         algorithm=alg,
         headers={"kid": kid},
     )
     part1, _payload, part3 = full.split(".")
     return f"{part1}..{part3}"
+
+
+def sign_dci_envelope(header: dict, message: dict, priv, kid: str, alg: str = "EdDSA") -> str:
+    return sign_detached_payload({"header": header, "message": message}, priv, kid, alg=alg)
 
 
 def public_pem_and_alg(private_pem: str) -> tuple[str, str]:

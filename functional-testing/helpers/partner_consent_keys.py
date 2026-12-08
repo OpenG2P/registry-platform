@@ -16,6 +16,8 @@ DEFAULT_CM_AUDIENCE = "FUNC_GATE_PARTNER"
 DEFAULT_CONTROLLER_ID = "func-gate-controller"
 DEFAULT_PURPOSE = "share_individual_profile"
 
-# Must be top-level keys of individual_to_dci.json.j2
-DEFAULT_DATA_SCOPES = ["demographic_info", "registration_date"]
-DEFAULT_DENIED_SCOPES = ["additional_attributes", "related_person", "disability_info"]
+# Registry data-scope catalogue (section mnemonics); bare names match an empty
+# consent_data_controller on the partner-api compose gate.
+DEFAULT_DATA_SCOPES = ["individual_demographic_details"]
+# Sections outside the consented scopes (used to assert field-level clamping).
+DEFAULT_DENIED_SCOPES = ["livelihood_and_employment", "individual_identifier"]
