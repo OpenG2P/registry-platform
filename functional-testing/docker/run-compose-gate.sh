@@ -132,7 +132,7 @@ if [ "${FUNC_SKIP_STACK:-0}" != "1" ]; then
   fi
 
   "${COMPOSE[@]}" up -d \
-    postgres keycloak redis minio \
+    postgres keycloak redis garage \
     iam-staff-portal-api master-data-api awe id-generator \
     pm-partner-api pm-staff-api consent-manager-api consent-manager-partner-api
 
@@ -149,9 +149,13 @@ if [ "${FUNC_SKIP_STACK:-0}" != "1" ]; then
 
   echo "[compose-gate] waiting for infrastructure to be healthy..."
   "${COMPOSE[@]}" up -d --wait \
-    postgres keycloak redis minio \
+    postgres keycloak redis garage \
     iam-staff-portal-api master-data-api awe id-generator \
     pm-partner-api pm-staff-api consent-manager-api consent-manager-partner-api
+
+  echo "[compose-gate] provisioning Garage buckets..."
+  FUNC_COMPOSE_PROJECT="${PROJECT_NAME}" \
+    "${ROOT}/functional-testing/docker/compose-garage-init.sh"
 
   echo "[compose-gate] seeding IAM login provider..."
   "${COMPOSE[@]}" exec -T postgres \
