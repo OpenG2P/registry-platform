@@ -36,14 +36,21 @@ questions:
   group: Infrastructure
 
 - variable: global.s3ServiceName
-  description: "In-cluster Service of the S3 API. Leave as commons-garage, the Garage installed by commons-base. The port is global.s3Port (3900)."
+  description: "In-cluster Service of the S3 API."
   type: string
   default: "commons-garage"
   label: Object Store (S3) Service
   group: Infrastructure
 
+- variable: global.s3Port
+  description: "Port of that s3 service"
+  type: string
+  default: "3900"
+  label: Object Store (S3) Port
+  group: Infrastructure
+
 - variable: global.s3Secure
-  description: "Use HTTPS to reach the object store. Off for the in-cluster Garage service."
+  description: "Use HTTPS to reach the object store. Off for the in-cluster s3 service."
   type: boolean
   default: false
   label: Object Store Uses HTTPS
