@@ -22,15 +22,14 @@ from openg2p_registry_agent_portal_api.app import Initializer
 from openg2p_registry_core.app import Initializer as CoreInitializer
 from openg2p_registry_extensions.app import Initializer as ExtensionsInitializer
 
-from iam_core.models.enum import ApplicationType
 from iam_core.user_auth.app import Initializer as IAMInitializer
 from iam_core.user_auth.helpers.data_policy_role_helper import AGC_ROLE_PREFIX, AGT_ROLE_PREFIX
 from iam_core.user_auth.middleware.data_policy import DataPolicyMiddleware
 from iam_core.user_auth.middleware import (
     CsrfMiddleware,
     ResolvePermissionMiddleware,
-    ValidateAndRefreshTokenMiddleware,
 )
+from openg2p_registry_agent_portal_api.helpers.agent_token import AgentTokenMiddleware
 
 # Unauthenticated by design: liveness and the API description. The eSignet
 # callback is NOT here — it is served by the staff portal's registrant-auth
@@ -57,9 +56,10 @@ app = initializer.return_app()
 # CSRF -> Audit -> ValidateAndRefresh -> ResolvePermission -> DataPolicy -> app
 #
 # Token validation runs only on @requires_auth / @require_permissions routes, and
-# only accepts an agent application token. Data policy runs on @data_policy
-# routes and reads AGC_ / AGT_ roles. ResolvePermission still guards the
-# credential routes that declare @require_permissions.
+# only accepts an agent application token. AgentTokenMiddleware also stores the
+# single Keycloak group as request.state.agency_id. Data policy runs on
+# @data_policy routes and reads AGC_ / AGT_ roles. ResolvePermission still
+# guards the credential routes that declare @require_permissions.
 app.add_middleware(
     DataPolicyMiddleware,
     iam_api_url=_config.auth_provider_api_url,
@@ -72,10 +72,7 @@ app.add_middleware(
     client_id=_config.keycloak_client_id,
     allow_by_default=True,
 )
-app.add_middleware(
-    ValidateAndRefreshTokenMiddleware,
-    application_types=[ApplicationType.AGENT.value],
-)
+app.add_middleware(AgentTokenMiddleware)
 # Added LAST so it is the OUTERMOST wrapper: by the time it runs after
 # call_next, token validation and the permission check have populated
 # request.state, so the audit records the real actor and the real outcome.

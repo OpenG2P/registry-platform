@@ -1302,11 +1302,21 @@ agentPortalApi:
     # authenticated call fails. Defaults to localhost when unset, which is a
     # connection-refused 500 on the first request, not a clear error.
     REGISTRY_AGENT_PORTAL_API_AUTH_REDIS_URL: 'redis://{{ tpl .Values.global.authRedisInstallationName $ }}-master:6379/0'
+    REGISTRY_AGENT_PORTAL_API_AUTH_TRANSACTION_STORE_BACKEND: redis
+    REGISTRY_AGENT_PORTAL_API_AUTH_REFRESH_TOKEN_TTL_SECONDS: '{{ .Values.global.authRefreshTokenTtlSeconds }}'
+    REGISTRY_AGENT_PORTAL_API_AUTH_COOKIE_MAX_AGE: '{{ .Values.global.authRefreshTokenTtlSeconds }}'
+    REGISTRY_AGENT_PORTAL_API_AUTH_COOKIE_SET_EXPIRES: true
+    REGISTRY_AGENT_PORTAL_API_AUTH_VERIFY_SSL: '{{ .Values.global.authVerifySsl }}'
+    REGISTRY_AGENT_PORTAL_API_CSRF_ENABLED: '{{ .Values.global.csrfEnabled }}'
 
     REGISTRY_AGENT_PORTAL_API_DB_HOSTNAME: '{{ .Values.global.postgresqlHost }}'
     REGISTRY_AGENT_PORTAL_API_DB_DBNAME: '{{ tpl .Values.global.registryDB $ }}'
     REGISTRY_AGENT_PORTAL_API_DB_PORT: '{{ .Values.global.registryDBPort }}'
     REGISTRY_AGENT_PORTAL_API_DB_USERNAME: '{{ tpl .Values.global.registryDBUser $ }}'
+    REGISTRY_AGENT_PORTAL_API_DB_POOL_SIZE: 5
+    REGISTRY_AGENT_PORTAL_API_DB_POOL_MAX_OVERFLOW: 10
+    REGISTRY_AGENT_PORTAL_API_DB_POOL_PRE_PING: true
+    REGISTRY_AGENT_PORTAL_API_DB_POOL_RECYCLE: 1800
     # Master Data reads (see global.masterDataReadMode).
     REGISTRY_AGENT_PORTAL_API_MASTER_DATA_READ_MODE: '{{ .Values.global.masterDataReadMode }}'
     REGISTRY_AGENT_PORTAL_API_MASTER_DATA_API_URL: '{{ tpl .Values.global.masterDataApiUrl $ }}'
@@ -1362,6 +1372,10 @@ agentPortalApi:
 
     # IAM — the `agent` realm client this API validates tokens against.
     REGISTRY_AGENT_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.agentKeycloakClientId $ }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
+    REGISTRY_AGENT_PORTAL_API_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
     # Audit Manager. Issuance is the most consequential action here, so this is
     # on by default; it still no-ops if the URL is empty.
     REGISTRY_AGENT_PORTAL_API_AUDIT_ENABLED: '{{ .Values.global.auditEnabled }}'
@@ -1392,6 +1406,22 @@ agentPortalApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_ACCESS_KEY:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.minioSecret $ }}'
+        key: '{{ tpl .Values.global.minioAccessKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_SECRET_KEY:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.minioSecret $ }}'
+        key: '{{ tpl .Values.global.minioSecretKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_READ_ACCESS_KEY:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.minioSecret $ }}'
+        key: '{{ tpl .Values.global.minioReadonlyAccessKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_MINIO_READ_SECRET_KEY:
+      secretKeyRef:
+        name: '{{ tpl .Values.global.minioSecret $ }}'
+        key: '{{ tpl .Values.global.minioReadonlySecretKey $ }}'
 
   pdf:
     title: "Beneficiary Credential"
