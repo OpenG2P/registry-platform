@@ -9,8 +9,8 @@ set -e
 #   LOAD_SAMPLE_DATA — "true" to load sample data from openg2p-data (default: "false")
 #   LOAD_IMAGES      — "true" to upload sample profile images to the object store, if the registry ships any (default: "false")
 #   OPENG2P_DATA_DIR — cloned shared seed data (default: /openg2p-data)
-#   MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY — MinIO connection
-#   MINIO_SECURE     — "true" for HTTPS (default: "false")
+#   S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY — S3 connection
+#   S3_SECURE        — "true" for HTTPS (default: "false")
 #   TEMPLATE_BUCKET_NAME, TEMPLATES_DIR — default bucket "templates" (DocumentBucket.TEMPLATES).
 #     The image's templates are always uploaded; an image without any skips it.
 #   IMAGE_BUCKET_NAME, IMAGES_DIR — default bucket "documents" (DocumentBucket.DOCUMENTS)

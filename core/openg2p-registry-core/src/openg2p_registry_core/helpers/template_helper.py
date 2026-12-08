@@ -37,7 +37,7 @@ class TemplateHelper(BaseService):
 
     Templates are catalogued in g2p_registry_documents (TEMPLATES bucket).
     Callers resolve document_id → (document_store_id, bucket) from the catalog,
-    then pass those values here for MinIO I/O and rendering.
+    then pass those values here for S3 I/O and rendering.
     """
 
     def __init__(self):

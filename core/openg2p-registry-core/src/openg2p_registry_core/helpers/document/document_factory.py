@@ -1,5 +1,5 @@
 from .document_handlers import DocumentHandler
-from .minio_client import MinioClient
+from .s3_client import S3Client
 
 
 def get_document_handler() -> DocumentHandler:
@@ -20,16 +20,16 @@ def _create_document_handler() -> DocumentHandler:
     from ...config import Settings
 
     _config = Settings.get_config(strict=False)
-    backend = (getattr(_config, "document_storage_backend", None) or "minio").lower()
+    backend = (getattr(_config, "document_storage_backend", None) or "s3").lower()
 
-    if backend == "minio":
-        return MinioClient(
-            endpoint=_config.minio_endpoint,
-            access_key=_config.minio_access_key,
-            secret_key=_config.minio_secret_key,
-            secure=_config.minio_secure,
-            read_access_key=getattr(_config, "minio_read_access_key", None) or None,
-            read_secret_key=getattr(_config, "minio_read_secret_key", None) or None,
+    if backend == "s3":
+        return S3Client(
+            endpoint=_config.s3_endpoint,
+            access_key=_config.s3_access_key,
+            secret_key=_config.s3_secret_key,
+            secure=_config.s3_secure,
+            read_access_key=getattr(_config, "s3_read_access_key", None) or None,
+            read_secret_key=getattr(_config, "s3_read_secret_key", None) or None,
         )
 
     raise ValueError(f"Unsupported document storage backend: {backend}")

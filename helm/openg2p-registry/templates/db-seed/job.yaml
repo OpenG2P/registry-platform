@@ -173,22 +173,22 @@ spec:
                   name: {{ tpl .Values.global.aweCallbackHmacSecretName $ | quote }}
                   key: {{ .Values.global.aweCallbackHmacSecretKey | quote }}
             {{- end }}
-            - name: MINIO_ENDPOINT
-              value: {{ tpl .Values.global.minioHost $ | quote }}
-            - name: MINIO_SECURE
-              value: {{ .Values.global.minioSecure | quote }}
+            - name: S3_ENDPOINT
+              value: {{ printf "%s:%s" (tpl .Values.global.s3ServiceName $) .Values.global.s3Port | quote }}
+            - name: S3_SECURE
+              value: {{ .Values.global.s3Secure | quote }}
             - name: TEMPLATE_BUCKET_NAME
               value: {{ tpl .Values.global.templateBucketName $ | quote }}
-            - name: MINIO_ACCESS_KEY
+            - name: S3_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "common.tplvalues.render" (dict "value" .Values.global.minioSecret "context" $) | quote }}
-                  key: {{ include "common.tplvalues.render" (dict "value" .Values.global.minioAccessKey "context" $) | quote }}
-            - name: MINIO_SECRET_KEY
+                  name: {{ include "common.tplvalues.render" (dict "value" .Values.global.s3Secret "context" $) | quote }}
+                  key: {{ include "common.tplvalues.render" (dict "value" .Values.global.s3AccessKey "context" $) | quote }}
+            - name: S3_SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "common.tplvalues.render" (dict "value" .Values.global.minioSecret "context" $) | quote }}
-                  key: {{ include "common.tplvalues.render" (dict "value" .Values.global.minioSecretKey "context" $) | quote }}
+                  name: {{ include "common.tplvalues.render" (dict "value" .Values.global.s3Secret "context" $) | quote }}
+                  key: {{ include "common.tplvalues.render" (dict "value" .Values.global.s3SecretKey "context" $) | quote }}
             {{- if .Values.dbSeed.loadSampleData }}
             {{- $intake := .Values.dbSeed.intakeSeed | default dict }}
             # Intake-form sample seed (farmer): staff API + Keycloak password grant.

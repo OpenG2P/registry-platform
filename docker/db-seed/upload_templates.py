@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload Jinja templates to the TEMPLATES MinIO bucket.
+"""Upload Jinja templates to the templates bucket.
 
 Object keys match g2p_registry_documents.document_store_id from the SQL seed
 (filename). Catalog rows are seeded separately with bucket='templates'.
@@ -30,16 +30,16 @@ def main() -> None:
 
     # Physical bucket must match DocumentBucket.TEMPLATES ("templates")
     bucket_name = env("TEMPLATE_BUCKET_NAME", "templates")
-    endpoint = env("MINIO_ENDPOINT")
-    access_key = env("MINIO_ACCESS_KEY")
-    secret_key = env("MINIO_SECRET_KEY")
-    secure = os.environ.get("MINIO_SECURE", "false").lower() in ("1", "true", "yes")
+    endpoint = env("S3_ENDPOINT")
+    access_key = env("S3_ACCESS_KEY")
+    secret_key = env("S3_SECRET_KEY")
+    secure = os.environ.get("S3_SECURE", "false").lower() in ("1", "true", "yes")
 
     client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=secure)
 
     if not client.bucket_exists(bucket_name):
         client.make_bucket(bucket_name)
-        print(f"[db-seed] Created MinIO bucket: {bucket_name}")
+        print(f"[db-seed] Created bucket: {bucket_name}")
 
     print(f"[db-seed] Uploading {len(template_files)} template(s) to s3://{bucket_name}/ ...")
     for path in template_files:

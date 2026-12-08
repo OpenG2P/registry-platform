@@ -42,19 +42,18 @@ global:
   # Redis
   redisInstallationName: '{{ .Release.Name }}-redis-master'
 
-  # Object store: the commons Garage (S3-compatible; it replaced MinIO). The
-  # value names keep their historical `minio*` spelling. Credentials come from
-  # the `commons-minio` Secret, which the commons Garage init job writes
-  # (root-user/root-password read-write, readonly-user/readonly-password).
-  minioSecret: commons-minio
-  minioAccessKey: root-user
-  minioSecretKey: root-password
-  minioReadonlyAccessKey: readonly-user
-  minioReadonlySecretKey: readonly-password
-  # S3 API endpoint, host:port without scheme. Garage is reached in-cluster
-  # (it has no UI and no public route). Pre-signed document URLs are signed for
-  # this same host, so they resolve only inside the cluster.
-  minioHost: 'commons-garage:3900'
+  # Object store. The Service is the Garage pod commons installs. Credentials
+  # are the secret that pod's init job writes (root-user/root-password
+  # read-write, readonly-user/readonly-password).
+  s3ServiceName: commons-garage
+  s3Port: "3900"
+  s3Secret: commons-s3
+  s3AccessKey: root-user
+  s3SecretKey: root-password
+  s3ReadonlyAccessKey: readonly-user
+  s3ReadonlySecretKey: readonly-password
+  # host:port without scheme. Presigned URLs use this same address.
+  # s3ServiceName is a literal, so one tpl of this string expands it.
   # Buckets — hard-set to match DocumentBucket enum values used by the
   # platform document handler (physical bucket name == enum value). The
   # handler also uses 'import-files' and 'export-files'. All five must exist in
@@ -67,7 +66,7 @@ global:
   # this one) because the images belong to that variant's sample records.
   documentsBucketName: 'documents'
   # In-cluster Garage speaks plain HTTP.
-  minioSecure: false
+  s3Secure: false
 
   # Security & Authentication
   keymanagerInstallationName: commons-services-keymanager
@@ -527,7 +526,7 @@ dbSeed:
     approver1: alex.carter
     approver2: nina.patel
     maxHouseholds: 50
-  # Upload sample profile images (500 colored-initials avatars) to MinIO
+  # Upload sample profile images (500 colored-initials avatars) to the object store
   # and set record_image_document_id on the seeded records. Requires
   # loadSampleData=true (the records must exist first).
   loadImages: false
@@ -544,7 +543,7 @@ dbSeed:
 
   # DB Seed runs as a one-shot Helm post-install/post-upgrade hook Job.
   # It's just psql replaying SQL scripts plus a one-shot python upload of the
-  # sample images to MinIO — minimal footprint. Request 128Mi covers the psql
+  # sample images to the object store — minimal footprint. Request 128Mi covers the psql
   # + upload baseline; the 512Mi limit is a generous runaway cap for larger
   # seed bundles (no cpu limit — see staffApi rationale).
   resources:
@@ -770,10 +769,10 @@ partnerApi:
     # Search identifier type -> consent subject ID type (global.consentSubjectIdTypes).
     REGISTRY_PARTNER_API_CONSENT_SUBJECT_ID_TYPES: '{{ .Values.global.consentSubjectIdTypes | default dict | toJson }}'
 
-    REGISTRY_PARTNER_API_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
-    REGISTRY_PARTNER_API_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
+    REGISTRY_PARTNER_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_PARTNER_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # Match documentsBucketName so partner-served record-image URLs resolve.
-    REGISTRY_PARTNER_API_MINIO_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
+    REGISTRY_PARTNER_API_S3_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
     REGISTRY_PARTNER_API_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
 
     # OpenG2P Audit Manager integration. No-op unless both AUDIT_ENABLED=true
@@ -802,22 +801,22 @@ partnerApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
-    REGISTRY_PARTNER_API_MINIO_ACCESS_KEY:
+    REGISTRY_PARTNER_API_S3_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioAccessKey $ }}'
-    REGISTRY_PARTNER_API_MINIO_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3AccessKey $ }}'
+    REGISTRY_PARTNER_API_S3_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioSecretKey $ }}'
-    REGISTRY_PARTNER_API_MINIO_READ_ACCESS_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3SecretKey $ }}'
+    REGISTRY_PARTNER_API_S3_READ_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlyAccessKey $ }}'
-    REGISTRY_PARTNER_API_MINIO_READ_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlyAccessKey $ }}'
+    REGISTRY_PARTNER_API_S3_READ_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlySecretKey $ }}'
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlySecretKey $ }}'
     REGISTRY_PARTNER_API_OAUTH_CLIENT_SECRET:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
@@ -968,10 +967,10 @@ beneApi:
 
     REGISTRY_BENE_PORTAL_API_OPENAPI_ROOT_PATH: '{{ .Values.openapiRootPath }}'
 
-    REGISTRY_BENE_PORTAL_API_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
-    REGISTRY_BENE_PORTAL_API_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
+    REGISTRY_BENE_PORTAL_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_BENE_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # DocumentBucket.TEMPLATES hard-sets the physical bucket to "templates".
-    REGISTRY_BENE_PORTAL_API_MINIO_BUCKET_NAME: "templates"
+    REGISTRY_BENE_PORTAL_API_S3_BUCKET_NAME: "templates"
   envVarsFrom:
     REGISTRY_BENE_PORTAL_API_DB_PASSWORD:
       secretKeyRef:
@@ -981,22 +980,22 @@ beneApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
-    REGISTRY_BENE_PORTAL_API_MINIO_ACCESS_KEY:
+    REGISTRY_BENE_PORTAL_API_S3_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioAccessKey $ }}'
-    REGISTRY_BENE_PORTAL_API_MINIO_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3AccessKey $ }}'
+    REGISTRY_BENE_PORTAL_API_S3_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioSecretKey $ }}'
-    REGISTRY_BENE_PORTAL_API_MINIO_READ_ACCESS_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3SecretKey $ }}'
+    REGISTRY_BENE_PORTAL_API_S3_READ_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlyAccessKey $ }}'
-    REGISTRY_BENE_PORTAL_API_MINIO_READ_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlyAccessKey $ }}'
+    REGISTRY_BENE_PORTAL_API_S3_READ_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlySecretKey $ }}'
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlySecretKey $ }}'
 
   startupProbe:
     enabled: true
@@ -1573,11 +1572,11 @@ staffApi:
     REGISTRY_STAFF_PORTAL_API_CSRF_ENABLED: '{{ .Values.global.csrfEnabled }}'
     REGISTRY_STAFF_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
     REGISTRY_STAFF_PORTAL_API_AUTH_OIDC_CLIENT_ID: staff-portal
-    REGISTRY_STAFF_PORTAL_API_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
-    REGISTRY_STAFF_PORTAL_API_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
+    REGISTRY_STAFF_PORTAL_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_STAFF_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # Record images (incl. db-seed uploads) live in documentsBucketName; this must
     # match so staff-portal presigned record-image URLs resolve.
-    REGISTRY_STAFF_PORTAL_API_MINIO_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
+    REGISTRY_STAFF_PORTAL_API_S3_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
     REGISTRY_STAFF_PORTAL_API_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
     REGISTRY_STAFF_PORTAL_API_EXPORT_QUEUE_VISIBILITY_DAYS: '{{ .Values.global.exportQueueVisibilityDays }}'
     REGISTRY_STAFF_PORTAL_API_EXPORT_BATCH_SIZE: '{{ .Values.global.exportBatchSize }}'
@@ -1631,22 +1630,22 @@ staffApi:
         name: staff-portal
         key: client_secret
         optional: true
-    REGISTRY_STAFF_PORTAL_API_MINIO_ACCESS_KEY:
+    REGISTRY_STAFF_PORTAL_API_S3_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioAccessKey $ }}'
-    REGISTRY_STAFF_PORTAL_API_MINIO_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3AccessKey $ }}'
+    REGISTRY_STAFF_PORTAL_API_S3_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioSecretKey $ }}'
-    REGISTRY_STAFF_PORTAL_API_MINIO_READ_ACCESS_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3SecretKey $ }}'
+    REGISTRY_STAFF_PORTAL_API_S3_READ_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlyAccessKey $ }}'
-    REGISTRY_STAFF_PORTAL_API_MINIO_READ_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlyAccessKey $ }}'
+    REGISTRY_STAFF_PORTAL_API_S3_READ_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlySecretKey $ }}'
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlySecretKey $ }}'
     REGISTRY_STAFF_PORTAL_API_AWE_CALLBACK_HMAC_SECRET:
       secretKeyRef:
         name: '{{ tpl .Values.global.aweCallbackHmacSecretName $ }}'
@@ -1710,7 +1709,7 @@ staffApi:
   containerPort: 8000
 
   # Staff Portal API is the primary read-write FastAPI for registry staff
-  # operations (registrant CRUD, lookup, search, intake validation, MinIO
+  # operations (registrant CRUD, lookup, search, intake validation, object store
   # pre-signed URLs). Worker count is now 3 (STAFF_PORTAL_NO_OF_WORKERS in
   # envVars below), reduced from 8 to make memory predictable and shift scale
   # to HPA (enabled above). Sizing mirrored from NSR (measured there): ~570Mi
@@ -1811,7 +1810,7 @@ staffUi:
     APP_URL: 'https://{{ tpl .Values.global.registryHostname $ }}'
     APPLICATION_MNEMONIC: '{{ tpl .Values.global.authClientId $ }}'
     # Allow profile/document images from object-store (Garage) pre-signed URLs in the browser CSP.
-    CSP_SRC_IMG: 'self blob: data: {{ ternary "https" "http" .Values.global.minioSecure }}://{{ tpl .Values.global.minioHost $ }}'
+    CSP_SRC_IMG: 'self blob: data: {{ ternary "https" "http" .Values.global.s3Secure }}://{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
     # Server-side calls from the Next.js Staff Portal UI pod to the Staff
     # Portal API stay inside the cluster — sibling K8s Service is named
     # "<release>-staff-portal-api" on port 80. Browser-side calls from the
@@ -2297,9 +2296,9 @@ celeryWorker:
     # Register export
     REGISTRY_CELERY_WORKERS_REGISTER_EXPORT_WORKER_ENABLED: true
 
-    REGISTRY_CELERY_WORKERS_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
-    REGISTRY_CELERY_WORKERS_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
-    REGISTRY_CELERY_WORKERS_MINIO_BUCKET_NAME: '{{ tpl .Values.global.defaultBucketName $ }}'
+    REGISTRY_CELERY_WORKERS_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_CELERY_WORKERS_S3_SECURE: '{{ .Values.global.s3Secure }}'
+    REGISTRY_CELERY_WORKERS_S3_BUCKET_NAME: '{{ tpl .Values.global.defaultBucketName $ }}'
     REGISTRY_CELERY_WORKERS_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
     REGISTRY_CELERY_WORKERS_FUNCTIONAL_ID_GENERATION_URL: '{{ tpl .Values.global.idGeneratorInternalUrl $ }}'
     REGISTRY_CELERY_WORKERS_ID_GENERATION_ALLOCATION_PATH: '/idgenerator/{id_type}/id'
@@ -2343,22 +2342,22 @@ celeryWorker:
         name: '{{ .Release.Name }}-odk-credentials'
         key: password
         optional: true
-    REGISTRY_CELERY_WORKERS_MINIO_ACCESS_KEY:
+    REGISTRY_CELERY_WORKERS_S3_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioAccessKey $ }}'
-    REGISTRY_CELERY_WORKERS_MINIO_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3AccessKey $ }}'
+    REGISTRY_CELERY_WORKERS_S3_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioSecretKey $ }}'
-    REGISTRY_CELERY_WORKERS_MINIO_READ_ACCESS_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3SecretKey $ }}'
+    REGISTRY_CELERY_WORKERS_S3_READ_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlyAccessKey $ }}'
-    REGISTRY_CELERY_WORKERS_MINIO_READ_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlyAccessKey $ }}'
+    REGISTRY_CELERY_WORKERS_S3_READ_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlySecretKey $ }}'
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlySecretKey $ }}'
     REGISTRY_CELERY_WORKERS_DB_PASSWORD:
       secretKeyRef:
         name: '{{ tpl .Values.global.registryDBSecret $ }}'

@@ -35,15 +35,22 @@ questions:
   label: Keycloak URL
   group: Infrastructure
 
-- variable: global.minioHost
-  description: "Object store (S3) API endpoint as host:port, no scheme. Leave as commons-garage:3900, the Garage installed by commons-base."
+- variable: global.s3ServiceName
+  description: "In-cluster Service of the S3 API."
   type: string
-  default: "commons-garage:3900"
-  label: Object Store (Garage) S3 API Host
+  default: "commons-garage"
+  label: Object Store (S3) Service
   group: Infrastructure
 
-- variable: global.minioSecure
-  description: "Use HTTPS to reach the object store. Off for the in-cluster Garage service."
+- variable: global.s3Port
+  description: "Port of that s3 service"
+  type: string
+  default: "3900"
+  label: Object Store (S3) Port
+  group: Infrastructure
+
+- variable: global.s3Secure
+  description: "Use HTTPS to reach the object store. Off for the in-cluster s3 service."
   type: boolean
   default: false
   label: Object Store Uses HTTPS

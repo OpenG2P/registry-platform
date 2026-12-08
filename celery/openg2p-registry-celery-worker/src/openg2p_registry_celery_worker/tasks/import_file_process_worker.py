@@ -42,7 +42,7 @@ def import_file_process_worker(self, import_file_id: str):
 
     Steps:
         1. Fetch queue item and resolve data model.
-        2. Download file from Minio.
+        2. Download file from the object store.
         3. Parse file into records (CSV / TSV / Excel / JSON / JSONL / XML).
         4. For each record, check idempotency log and call ingest pipeline.
         5. Write per-record log and commit.

@@ -22,16 +22,16 @@ class Settings(IamSettings):
     # Document Storage Configuration
     # Backend for the DocumentHandler factory. Bucket names are hard-set by
     # the DocumentBucket enum and are not configurable.
-    document_storage_backend: str = "minio"
+    document_storage_backend: str = "s3"
 
-    # MinIO Configuration
-    minio_endpoint: str = "localhost:9000"
-    minio_access_key: str = "admin"
-    minio_secret_key: str = "secret"
-    # Presigned GET URLs; empty falls back to minio_access_key
-    minio_read_access_key: str = ""
-    minio_read_secret_key: str = ""
-    minio_secure: bool = False
+    # S3 API. The client library is the MinIO SDK, which speaks S3.
+    s3_endpoint: str = "localhost:9000"
+    s3_access_key: str = "admin"
+    s3_secret_key: str = "secret"
+    # Presigned GET URLs; empty falls back to s3_access_key
+    s3_read_access_key: str = ""
+    s3_read_secret_key: str = ""
+    s3_secure: bool = False
 
     # Document upload validation (`documents` / `default` buckets)
     document_upload_allowed_extensions: str = "png,jpg,jpeg,webp,pdf"

@@ -9,8 +9,8 @@ from ...models.enum import DocumentBucket
 from .document_handlers import DocumentHandler
 
 
-def _normalize_minio_endpoint(endpoint: str) -> tuple[str, bool | None]:
-    """Return host[:port] for the MinIO SDK.
+def _normalize_s3_endpoint(endpoint: str) -> tuple[str, bool | None]:
+    """Return host[:port] for the S3 client.
 
     The SDK rejects schemes and paths (``ValueError: path in endpoint is not
     allowed``). If a full URL is passed, strip scheme/path and optionally
@@ -27,8 +27,8 @@ def _normalize_minio_endpoint(endpoint: str) -> tuple[str, bool | None]:
     return host, inferred_secure
 
 
-class MinioClient(DocumentHandler):
-    """MinIO DocumentHandler. Obtain via document_factory.get_document_handler()."""
+class S3Client(DocumentHandler):
+    """S3 DocumentHandler. Uses the MinIO SDK. Obtain via document_factory.get_document_handler()."""
 
     def __init__(
         self,
@@ -40,7 +40,7 @@ class MinioClient(DocumentHandler):
         read_secret_key: Optional[str] = None,
     ):
         super().__init__()
-        host, inferred_secure = _normalize_minio_endpoint(endpoint)
+        host, inferred_secure = _normalize_s3_endpoint(endpoint)
         use_secure = inferred_secure if inferred_secure is not None else secure
         self.client = Minio(
             endpoint=host,
