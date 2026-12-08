@@ -4,7 +4,7 @@
 # are **built from this repo**. Commons services (IAM, Keycloak, AWE, etc.) still
 # pull from Docker Hub.
 #
-# Starts: Postgres, Keycloak, Redis, MinIO, IAM, Master Data API, AWE,
+# Starts: Postgres, Keycloak, Redis, Garage (S3), IAM, Master Data API, AWE,
 #         Partner Management 1.0.3 + Consent Manager 1.0.2,
 #         staff-api, partner-api, staff-ui, celery worker + beat, db-seed, id-generator.
 #
@@ -12,8 +12,9 @@
 #   docker compose -f functional-testing/docker/docker-compose.gate.yaml up -d --wait
 #   # or: ./functional-testing/docker/run-compose-gate.sh
 x-pg-password: &pg-password functest123
-x-minio-root-user: &minio-root-user minioadmin
-x-minio-root-password: &minio-root-password minioadmin
+# Garage S3 keys for the gate (fixed; local tests only). Access key = GK + 32 hex.
+x-s3-access-key: &s3-access-key GK0123456789abcdef0123456789abcdef
+x-s3-secret-key: &s3-secret-key 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 x-common-db-env: &common-db-env
   PGHOST: postgres
@@ -36,14 +37,14 @@ x-staff-api-env: &staff-api-env
   REGISTRY_STAFF_PORTAL_API_AUTH_REFRESH_TOKEN_TTL_SECONDS: "86400"
   REGISTRY_STAFF_PORTAL_API_CSRF_ENABLED: "false"
   REGISTRY_STAFF_PORTAL_API_KEYCLOAK_CLIENT_ID: registry-staff-portal
-  REGISTRY_STAFF_PORTAL_API_S3_ENDPOINT: minio:9000
+  REGISTRY_STAFF_PORTAL_API_S3_ENDPOINT: garage:3900
   REGISTRY_STAFF_PORTAL_API_S3_SECURE: "false"
   REGISTRY_STAFF_PORTAL_API_S3_BUCKET_NAME: documents
   REGISTRY_STAFF_PORTAL_API_TEMPLATE_BUCKET_NAME: templates
-  REGISTRY_STAFF_PORTAL_API_S3_ACCESS_KEY: *minio-root-user
-  REGISTRY_STAFF_PORTAL_API_S3_SECRET_KEY: *minio-root-password
-  REGISTRY_STAFF_PORTAL_API_S3_READ_ACCESS_KEY: *minio-root-user
-  REGISTRY_STAFF_PORTAL_API_S3_READ_SECRET_KEY: *minio-root-password
+  REGISTRY_STAFF_PORTAL_API_S3_ACCESS_KEY: *s3-access-key
+  REGISTRY_STAFF_PORTAL_API_S3_SECRET_KEY: *s3-secret-key
+  REGISTRY_STAFF_PORTAL_API_S3_READ_ACCESS_KEY: *s3-access-key
+  REGISTRY_STAFF_PORTAL_API_S3_READ_SECRET_KEY: *s3-secret-key
   REGISTRY_STAFF_PORTAL_API_AWE_ENABLED: "true"
   REGISTRY_STAFF_PORTAL_API_AWE_BASE_URL: http://awe:8000
   REGISTRY_STAFF_PORTAL_API_AWE_DEFAULT_CALLBACK_URL: http://staff-api:8000/awe/webhooks/decision
@@ -120,21 +121,27 @@ services:
       timeout: 3s
       retries: 15
 
-  minio:
-    image: openg2p/minio:2023.12.23-debian-11-r2
-    # Bitnami image: do not override command (exec "server" → exit 127).
+  # Object store: Garage (same S3 backend as commons develop). Single-node
+  # layout + default access key + documents bucket via CLI flags (Garage >= 2.3).
+  # Extra buckets (templates, images) are created by compose-garage-init.sh /
+  # run-compose-gate.sh (the image is distroless — no shell for an init sidecar).
+  garage:
+    image: dxflrs/garage:v2.6.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
-      MINIO_ROOT_USER: *minio-root-user
-      MINIO_ROOT_PASSWORD: *minio-root-password
-      MINIO_BROWSER: "on"
-      MINIO_CONSOLE_PORT_NUMBER: "9001"
-      # Create gate buckets at startup (replaces former minio-init sidecar).
-      MINIO_DEFAULT_BUCKETS: documents,templates,images
+      GARAGE_DEFAULT_ACCESS_KEY: *s3-access-key
+      GARAGE_DEFAULT_SECRET_KEY: *s3-secret-key
+      GARAGE_DEFAULT_BUCKET: documents
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "/garage", "status"]
       interval: 5s
-      timeout: 3s
-      retries: 15
+      timeout: 5s
+      retries: 30
+      start_period: 10s
 
   # ── Commons platform services ──────────────────────────────────────────────
 
@@ -402,7 +409,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
+      garage:
         condition: service_healthy
       iam-staff-portal-api:
         condition: service_healthy
@@ -431,12 +438,12 @@ services:
       REGISTRY_PARTNER_API_MASTER_DATA_DB_DBNAME: master_data
       REGISTRY_PARTNER_API_MASTER_DATA_DB_USERNAME: master_data_user
       REGISTRY_PARTNER_API_MASTER_DATA_DB_PASSWORD: *pg-password
-      REGISTRY_PARTNER_API_S3_ENDPOINT: minio:9000
+      REGISTRY_PARTNER_API_S3_ENDPOINT: garage:3900
       REGISTRY_PARTNER_API_S3_SECURE: "false"
-      REGISTRY_PARTNER_API_S3_ACCESS_KEY: *minio-root-user
-      REGISTRY_PARTNER_API_S3_SECRET_KEY: *minio-root-password
-      REGISTRY_PARTNER_API_S3_READ_ACCESS_KEY: *minio-root-user
-      REGISTRY_PARTNER_API_S3_READ_SECRET_KEY: *minio-root-password
+      REGISTRY_PARTNER_API_S3_ACCESS_KEY: *s3-access-key
+      REGISTRY_PARTNER_API_S3_SECRET_KEY: *s3-secret-key
+      REGISTRY_PARTNER_API_S3_READ_ACCESS_KEY: *s3-access-key
+      REGISTRY_PARTNER_API_S3_READ_SECRET_KEY: *s3-secret-key
       REGISTRY_PARTNER_API_SIGNATURE_VALIDATION_ENABLED: "true"
       REGISTRY_PARTNER_API_CONSENT_ENFORCEMENT_ENABLED: "true"
       REGISTRY_PARTNER_API_CRYPTO_BACKEND: partner-mgmt
@@ -455,7 +462,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
+      garage:
         condition: service_healthy
       pm-partner-api:
         condition: service_healthy
@@ -492,14 +499,14 @@ services:
       REGISTRY_CELERY_WORKERS_WORKER_QUEUE: registry_worker_queue
       REGISTRY_CELERY_WORKERS_BATCH_SIZE: "500"
       REGISTRY_CELERY_WORKERS_WORKER_MAX_ATTEMPTS: "5"
-      REGISTRY_CELERY_WORKERS_S3_ENDPOINT: minio:9000
+      REGISTRY_CELERY_WORKERS_S3_ENDPOINT: garage:3900
       REGISTRY_CELERY_WORKERS_S3_SECURE: "false"
       REGISTRY_CELERY_WORKERS_S3_BUCKET_NAME: documents
       REGISTRY_CELERY_WORKERS_TEMPLATE_BUCKET_NAME: templates
-      REGISTRY_CELERY_WORKERS_S3_ACCESS_KEY: *minio-root-user
-      REGISTRY_CELERY_WORKERS_S3_SECRET_KEY: *minio-root-password
-      REGISTRY_CELERY_WORKERS_S3_READ_ACCESS_KEY: *minio-root-user
-      REGISTRY_CELERY_WORKERS_S3_READ_SECRET_KEY: *minio-root-password
+      REGISTRY_CELERY_WORKERS_S3_ACCESS_KEY: *s3-access-key
+      REGISTRY_CELERY_WORKERS_S3_SECRET_KEY: *s3-secret-key
+      REGISTRY_CELERY_WORKERS_S3_READ_ACCESS_KEY: *s3-access-key
+      REGISTRY_CELERY_WORKERS_S3_READ_SECRET_KEY: *s3-secret-key
       REGISTRY_CELERY_WORKERS_FUNCTIONAL_ID_GENERATION_URL: http://id-generator:8000/v1
       REGISTRY_CELERY_WORKERS_ID_GENERATION_ALLOCATION_PATH: "/idgenerator/{id_type}/id"
       REGISTRY_CELERY_WORKERS_PARTNER_MGMT_API_URL: http://pm-partner-api:8000
@@ -519,6 +526,8 @@ services:
       redis:
         condition: service_healthy
       id-generator:
+        condition: service_healthy
+      garage:
         condition: service_healthy
 
   celery-beat:
@@ -583,9 +592,9 @@ services:
       AWE_CALLBACK_SECRET_VALUE: func-gate-hmac-secret-value
       AWE_CALLBACK_HMAC_SECRET: func-gate-hmac-secret-value
       AWE_CALLBACK_CALLER_SERVICE: http://staff-api:8000/awe/webhooks/decision
-      S3_ENDPOINT: minio:9000
-      S3_ACCESS_KEY: *minio-root-user
-      S3_SECRET_KEY: *minio-root-password
+      S3_ENDPOINT: garage:3900
+      S3_ACCESS_KEY: *s3-access-key
+      S3_SECRET_KEY: *s3-secret-key
       S3_SECURE: "false"
       TEMPLATE_BUCKET_NAME: templates
       IMAGE_BUCKET_NAME: documents
@@ -608,7 +617,7 @@ services:
         condition: service_healthy
       awe:
         condition: service_healthy
-      minio:
+      garage:
         condition: service_healthy
 
   staff-ui:
@@ -640,3 +649,7 @@ services:
       timeout: 5s
       retries: 30
       start_period: 15s
+
+volumes:
+  garage-meta:
+  garage-data:

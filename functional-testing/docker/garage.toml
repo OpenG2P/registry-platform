@@ -1,0 +1,28 @@
+# Single-node Garage for the functional gate (not for production).
+# Paths match the named volumes mounted in docker-compose.gate.yaml.
+
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "garage:3901"
+# Fixed gate secret (local tests only); 32 bytes hex.
+rpc_secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+[s3_api]
+# Match MinIO SDK default (us-east-1) used by registry S3Client.
+s3_region = "us-east-1"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
+
+[s3_web]
+bind_addr = "[::]:3902"
+root_domain = ".web.garage.localhost"
+
+[admin]
+api_bind_addr = "[::]:3903"
+admin_token = "func-gate-garage-admin-token"
+metrics_token = "func-gate-garage-metrics-token"
