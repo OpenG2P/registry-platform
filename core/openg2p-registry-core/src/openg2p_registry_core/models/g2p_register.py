@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, validates
 from openg2p_fastapi_common.models import BaseORMModel
 
+from ..utils import pg_index_name
 from .enum import GenderEnum, MaritalStatusEnum, RecordStatusEnum, ShapeTypeEnum
 
 
@@ -66,12 +67,12 @@ class G2PRegister(BaseORMModel):
         
         if has_tablename and not is_abstract:
             # Create trigram index for search_text (requires pg_trgm extension)
-            index_name = f"idx_{cls.__tablename__}_search_text_trigram"
+            index_name = pg_index_name(f"idx_{cls.__tablename__}_search_text_trigram")
             idx = Index(index_name, cls.search_text, postgresql_using='gin', postgresql_ops={'search_text': 'gin_trgm_ops'})
             idx._set_parent(cls.__table__, allow_replacements=True)
 
             export_active_index = Index(
-                f"idx_{cls.__tablename__}_export_active",
+                pg_index_name(f"idx_{cls.__tablename__}_export_active"),
                 cls.last_approved_at.desc(),
                 cls.internal_record_id,
                 postgresql_where=(
