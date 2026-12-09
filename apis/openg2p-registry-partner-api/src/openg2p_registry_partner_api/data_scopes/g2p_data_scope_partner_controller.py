@@ -5,11 +5,9 @@ ID ``<controller>.<name>``. Consents and Partner Management policies name scope
 IDs; this catalogue says which fields each ID means, version by version.
 
 * ``POST /partner/data_scopes`` — the catalogue, as a signed partner message
-  (the envelope and signature check of the other partner calls). Every partner
-  call is signed, so this is the way to read it.
-* ``GET /partner/data_scopes`` — unsigned read, off unless
-  ``data_scopes_public_get_enabled`` is set (the catalogue holds field
-  references only, never values, so an operator may publish it openly).
+  (the envelope and signature check of the other partner calls).
+* ``GET /partner/data_scopes`` — the same catalogue without a signature,
+  always served. See ``get_data_scopes`` for why.
 """
 
 import logging
@@ -17,7 +15,6 @@ from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
 from openg2p_fastapi_common.controller import BaseController
 from openg2p_registry_core.errors import G2PRegistryErrorCodes, G2PRegistryException
 from openg2p_registry_core.services import G2PDataScopeService
@@ -93,15 +90,20 @@ class G2PDataScopePartnerController(BaseController):
         )
 
     async def get_data_scopes(self, request: Request) -> DataScopeListResponse:
-        if not _config.data_scopes_public_get_enabled:
-            set_audit_outcome(request, "denied", reason=G2PRegistryErrorCodes.INVALID_REQUEST.value[1])
-            return JSONResponse(
-                status_code=403,
-                content=DataScopeListResponse(
-                    error_code=G2PRegistryErrorCodes.INVALID_REQUEST.value[1],
-                    error_message="Unsigned GET is disabled; POST a signed message to /partner/data_scopes",
-                ).model_dump(),
-            )
+        """The catalogue without a signature: the one unsigned partner API read.
+
+        It exists for Partner Management. PM reads a registry's catalogue to offer
+        its scopes as a checklist when staff write a partner's access policy, and
+        to check new policies against it. Only partners have signing keys, so PM
+        cannot use the signed POST.
+
+        Anyone who can reach the partner API can therefore read the catalogue:
+        scope IDs, labels and the field names each scope covers, never a record.
+        Partners still need a signature and the subject's consent for any data.
+        A deployment that wants the field names private does not expose the
+        partner API outside the installation, or blocks this path at its gateway;
+        PM's policy form then takes typed scope names, unchecked.
+        """
         try:
             return await self._catalogue()
         except Exception as error:

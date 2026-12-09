@@ -204,14 +204,11 @@ global:
   # requests until it is.
   partnerSignatureValidationEnabled: true
   consentEnforcementEnabled: true
-  # GET /partner/data_scopes is the only unsigned partner API read: the data
-  # scope catalogue (scope IDs, labels and field names; never data). On by
-  # default so Partner Management, which has no signing key, can offer the
-  # scopes as a checklist when policies are written; partners can use it or the
-  # signed POST. Anyone who can reach the partner API can then list the scopes.
-  # Turn off to keep field names private: partners use the signed POST, and PM
-  # falls back to free text.
-  partnerDataScopesPublicGetEnabled: true
+  # The data scope list (GET /partner/data_scopes: scope IDs, labels and the
+  # field names each scope covers, never records) is always served without a
+  # signature, for Partner Management's policy checklist: PM cannot sign. Anyone
+  # who can reach the partner API can read it. To keep it private, block that
+  # path at the gateway; PM's policy form then takes typed scope names, unchecked.
   # Partner-key crypto backend: partner-mgmt | keymanager | local. Not in the
   # Rancher form: partner-mgmt is the only production choice. 'keymanager' (the
   # standalone MOSIP Keymanager, global.keymanagerInstallationName) is legacy;
@@ -752,7 +749,6 @@ partnerApi:
     # Partner signature verification (transport) + Consent Manager enforcement.
     # Both default ON (global.*Enabled) — turn off only for testing.
     REGISTRY_PARTNER_API_SIGNATURE_VALIDATION_ENABLED: '{{ .Values.global.partnerSignatureValidationEnabled }}'
-    REGISTRY_PARTNER_API_DATA_SCOPES_PUBLIC_GET_ENABLED: '{{ .Values.global.partnerDataScopesPublicGetEnabled }}'
     REGISTRY_PARTNER_API_CONSENT_ENFORCEMENT_ENABLED: '{{ .Values.global.consentEnforcementEnabled }}'
     REGISTRY_PARTNER_API_CRYPTO_BACKEND: '{{ .Values.global.registryCryptoBackend }}'
     REGISTRY_PARTNER_API_PARTNER_MGMT_API_URL: '{{ tpl .Values.global.partnerManagementApiUrl $ }}'
