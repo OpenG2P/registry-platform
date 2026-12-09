@@ -26,6 +26,10 @@ Modes: STRICT rejects an unresolved value, LENIENT accepts it with a warning,
 NONE skips the check. A value starting with ``temporary_prefix`` is an ID
 created offline; it is recorded, replaced by its resolution once one exists,
 and never rejected.
+
+Text values of the fields with a rule are trimmed of leading and trailing
+spaces before the check, and kept trimmed in the payload: an ID pasted with a
+stray space resolves, and is stored, as the ID itself.
 """
 
 import importlib
@@ -64,6 +68,15 @@ UNVERIFIED = "UNVERIFIED"  # the other system could not be asked
 FORMAT_CHECKED = "FORMAT_CHECKED"  # "lookup": false — only the format was checked
 TEMPORARY = "TEMPORARY"
 SKIPPED = "SKIPPED"
+
+
+def _trimmed(value):
+    """A text value, or each text item of a list, without leading and trailing spaces."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, list):
+        return [item.strip() if isinstance(item, str) else item for item in value]
+    return value
 
 
 class _TtlCache:
@@ -146,6 +159,8 @@ class G2PActivityReferenceService(BaseService):
                     session, register_id, field, rule, payload, checks, domain_service, versions
                 )
                 continue
+            if field in payload:
+                payload[field] = _trimmed(payload[field])
             if field not in payload or payload[field] in (None, "", []):
                 continue
             mode = str(rule.get("mode") or ReferenceValidationModeEnum.STRICT.value).upper()
@@ -269,6 +284,9 @@ class G2PActivityReferenceService(BaseService):
         rows = payload.get(list_field)
         if not isinstance(rows, list):
             return []
+        # Copies, so the caller's rows are not changed; the trimmed values go into the returned payload.
+        rows = [{**row, key: _trimmed(row[key])} if isinstance(row, dict) and key in row else row for row in rows]
+        payload[list_field] = rows
         mode = str(rule.get("mode") or ReferenceValidationModeEnum.STRICT.value).upper()
         kind = str(rule.get("kind") or "").upper()
         if mode == ReferenceValidationModeEnum.NONE.value:

@@ -8,6 +8,7 @@ import { useRegisterHints } from "../hooks/useActivityRegisters";
 import { useLatestActivity } from "../hooks/useLatestActivity";
 import { formatEc } from "../utils/ethiopianCalendar";
 import { prefillPayload } from "../utils/prefill";
+import { missingRequiredFields, readableActivityError } from "../utils/requiredFields";
 import EthiopianDateInput from "./EthiopianDateInput";
 import SchemaForm from "./SchemaForm";
 
@@ -44,6 +45,14 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
     const [results, setResults] = useState<AppendResult[] | null>(null);
     const [busy, setBusy] = useState(false);
     const type = types.find((t) => t.activity_type === activityType);
+    // The required fields still empty, per entry: Save stays disabled until each is filled.
+    const missingText = rows
+        .map((row, index) => {
+            const fields = missingRequiredFields(type, row);
+            return fields.length ? `${rows.length > 1 ? `Entry ${index + 1}: ` : ""}${fields.join(", ")}` : "";
+        })
+        .filter(Boolean)
+        .join("; ");
 
     // Form defaults from the last activity of this type (dates, photos and documents excluded).
     const typedSubjectId = rows.length === 1 && typeof rows[0]?.subject_id === "string" ? rows[0].subject_id : undefined;
@@ -67,7 +76,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
     };
 
     const submit = async () => {
-        if (!occurredOn) return;
+        if (!occurredOn || missingText) return;
         setBusy(true);
         setResults(null);
         try {
@@ -103,7 +112,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
                 if (first) onRecorded?.(first);
             }
         } catch (error) {
-            toast.error(errorMessage(error));
+            toast.error(readableActivityError(errorMessage(error), type));
         } finally {
             setBusy(false);
         }
@@ -162,15 +171,16 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
                         onChange={(value) => setRows(rows.map((r, i) => (i === index ? value : r)))}
                     />
                     {results?.[index]?.outcome === "FAILED" && (
-                        <p className="text-sm text-toast-failed">{results[index].error_message}</p>
+                        <p className="text-sm text-toast-failed">{readableActivityError(results[index].error_message ?? "", type)}</p>
                     )}
                 </div>
             ))}
 
             <div className="flex flex-wrap gap-3">
-                <button type="button" disabled={busy || !type || !occurredOn} onClick={submit}
+                <button type="button" disabled={busy || !type || !occurredOn || !!missingText} onClick={submit}
+                    title={missingText ? `Fill in: ${missingText}` : undefined}
                     className="px-5 py-2 rounded-md bg-primary-first text-neutral-second text-sm disabled:opacity-50">
-                    {busy ? "Saving…" : rows.length > 1 ? `Record ${rows.length} activities` : "Record activity"}
+                    {busy ? "Saving…" : rows.length > 1 ? `Save ${rows.length} activities` : "Save"}
                 </button>
                 {!contextId && (
                     <button type="button" className="px-4 py-2 rounded-md border border-secondary-second text-sm"
@@ -180,6 +190,11 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
                 )}
                 {occurredOn && <span className="self-center text-xs opacity-70">{formatEc(occurredOn)}</span>}
             </div>
+            {type && missingText && (
+                <p className="text-xs opacity-80">
+                    Fill in the required fields (<span className="text-toast-failed">*</span>) to save: {missingText}
+                </p>
+            )}
         </div>
     );
 }

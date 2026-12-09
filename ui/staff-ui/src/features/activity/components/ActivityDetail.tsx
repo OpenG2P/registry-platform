@@ -12,6 +12,7 @@ import { formatEc } from "../utils/ethiopianCalendar";
 import { activityLocationFallback, formatLocation, locationTooltip } from "../utils/geo";
 import ReasonDialog from "./ReasonDialog";
 import SchemaForm from "./SchemaForm";
+import { missingRequiredFields, readableActivityError } from "../utils/requiredFields";
 import { StatusBadge, VerificationBadge } from "./StatusBadges";
 
 interface Props {
@@ -61,13 +62,14 @@ export default function ActivityDetail({ registerMnemonic, activity, type, onCha
             setCorrecting(false);
             onChanged(data);
         } catch (error) {
-            toast.error(errorMessage(error));
+            toast.error(readableActivityError(errorMessage(error), type));
         } finally {
             setBusy(false);
         }
     };
 
     const isActive = activity.status === "ACTIVE";
+    const missingInCorrection = missingRequiredFields(type, correction).join(", ");
     const payloadFields = Object.keys(activity.payload ?? {});
     const location = formatLocation(activity.geo_dimensions, activityLocationFallback(type, activity.payload, activity.display));
 
@@ -125,7 +127,8 @@ export default function ActivityDetail({ registerMnemonic, activity, type, onCha
                         <div className="flex gap-3">
                             <button
                                 type="button"
-                                disabled={busy || !correctionReason.trim()}
+                                disabled={busy || !correctionReason.trim() || !!missingInCorrection}
+                                title={missingInCorrection ? `Fill in: ${missingInCorrection}` : undefined}
                                 onClick={submitCorrection}
                                 className="px-4 py-2 rounded-md bg-primary-first text-neutral-second text-sm disabled:opacity-50"
                             >
@@ -135,6 +138,9 @@ export default function ActivityDetail({ registerMnemonic, activity, type, onCha
                                 Cancel
                             </button>
                         </div>
+                        {missingInCorrection && (
+                            <p className="text-xs opacity-80">Fill in the required fields to save: {missingInCorrection}</p>
+                        )}
                     </section>
                 ) : (
                     <section>
