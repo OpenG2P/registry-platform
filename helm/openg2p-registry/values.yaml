@@ -2321,17 +2321,20 @@ celeryWorker:
 
     # Activity registers: pull form submissions from ODK Central and append them
     # as activities, every five minutes (the beat's activity_odk_pull_frequency).
-    # Off by default; on only for a registry whose activities are collected with
-    # ODK. Also needs the ODK login (envVarsFrom below) and the form's mapping
-    # activated in the registry database (g2p_activity_odk_forms).
-    REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_ENABLED: "false"
+    # On by default: a registry is expected to receive ODK submissions. The pull
+    # reads only the forms whose mapping is activated in the registry database
+    # (g2p_activity_odk_forms), so with none (e.g. a registry without activity
+    # registers) it does nothing. Each mapped form also needs the ODK login
+    # (envVarsFrom below); without it the form records a login error. Not in
+    # the Rancher form; set "false" here to stop the pull.
+    REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_ENABLED: "true"
     # The ODK Central installed with commons-services, in the same namespace.
     REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_BASE_URL: "http://commons-services-odk-central-backend"
 
   envVarsFrom:
     # ODK Central login for the activity pull above, from a Secret the operator
     # creates (keys username, password). Optional: without it the pods start,
-    # and the pull (if switched on) fails to log in.
+    # and the pull of each mapped form fails to log in.
     REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_USERNAME:
       secretKeyRef:
         name: '{{ .Release.Name }}-odk-credentials'

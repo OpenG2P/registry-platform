@@ -568,23 +568,6 @@ questions:
   group: VC Issuance
   show_if: agentPortalApi.vcIssuance.enabled=true
 
-# Activity registers
-- variable: celeryWorker.envVars.REGISTRY_CELERY_WORKERS_ACTIVITY_ODK_ENABLED
-  label: "Pull submissions from ODK Central"
-  description: >-
-    For a registry with activity registers whose activities are collected with
-    ODK: append submissions of the ODK Central installed with commons-services
-    as activities, every five minutes. Also needs a Secret
-    <release>-odk-credentials (keys username, password) and the form's mapping
-    activated in the registry database; see the registry's deployment docs.
-    Leave off otherwise.
-  type: enum
-  options:
-    - "false"
-    - "true"
-  default: "false"
-  group: "Activity Registers"
-
 # Registry Connector
 - variable: registryConnector.enabled
   description: Install OpenG2P Registry Connector (API, worker, beat)
