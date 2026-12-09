@@ -60,12 +60,14 @@ app = initializer.return_app()
 # single Keycloak group as request.state.agency_id. Data policy runs on
 # @data_policy routes and reads AGC_ / AGT_ roles. ResolvePermission still
 # guards the credential routes that declare @require_permissions.
+# AGC_ / AGT_ roles are issued on the agent-app client, not the login client
+# (agent-portal). Do not pin client_id here or those roles are ignored and
+# search returns the unfiltered register.
 app.add_middleware(
     DataPolicyMiddleware,
     iam_api_url=_config.auth_provider_api_url,
     role_prefix=AGC_ROLE_PREFIX,
     role_prefixes=(AGC_ROLE_PREFIX, AGT_ROLE_PREFIX),
-    client_id=_config.keycloak_client_id,
 )
 app.add_middleware(
     ResolvePermissionMiddleware,
