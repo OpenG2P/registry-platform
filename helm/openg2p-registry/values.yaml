@@ -1375,9 +1375,9 @@ agentPortalApi:
 
     # IAM — the `agent` realm client this API validates tokens against.
     REGISTRY_AGENT_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.agentKeycloakClientId $ }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_ENDPOINT: '{{ tpl .Values.global.minioHost $ }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_SECURE: '{{ .Values.global.minioSecure }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
+    REGISTRY_AGENT_PORTAL_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_AGENT_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
+    REGISTRY_AGENT_PORTAL_API_S3_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
     REGISTRY_AGENT_PORTAL_API_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
     # Audit Manager. Issuance is the most consequential action here, so this is
     # on by default; it still no-ops if the URL is empty.
@@ -1409,22 +1409,22 @@ agentPortalApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_ACCESS_KEY:
+    REGISTRY_AGENT_PORTAL_API_S3_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioAccessKey $ }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3AccessKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_S3_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioSecretKey $ }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_READ_ACCESS_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3SecretKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_S3_READ_ACCESS_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlyAccessKey $ }}'
-    REGISTRY_AGENT_PORTAL_API_MINIO_READ_SECRET_KEY:
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlyAccessKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_S3_READ_SECRET_KEY:
       secretKeyRef:
-        name: '{{ tpl .Values.global.minioSecret $ }}'
-        key: '{{ tpl .Values.global.minioReadonlySecretKey $ }}'
+        name: '{{ tpl .Values.global.s3Secret $ }}'
+        key: '{{ tpl .Values.global.s3ReadonlySecretKey $ }}'
 
   pdf:
     title: "Beneficiary Credential"
