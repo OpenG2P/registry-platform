@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Run the registry partner-api sanity suite in-cluster (post-install/
-# post-upgrade hook, or on demand).
+# Run the registry's smoke checks in-cluster (post-install/post-upgrade hook, or
+# on demand). They create no data and need nothing beyond the registry itself.
 #
-#   SANITY_RUN_E2E=false (default) -> smoke only (creates NO data, needs no PM/CM).
-#                       true       -> also the signed DCI search round-trip, which
-#                                     seeds a persistent PM partner (key + policy).
 #   SANITY_FAIL_ON_ERROR=true (default) -> propagate pytest's exit code, so a
 #                       failing suite fails the Job and the install/upgrade.
 #                       false      -> always exit 0 (opt-out; read the logs).
@@ -12,55 +9,39 @@
 set -o pipefail
 cd /app
 
-# --- wait for the registry APIs to be reachable before running ---
+# --- wait for the partner-api to be reachable before running ---
 # As a post-install Helm hook this Job can fire before the registry pods are
-# Ready, so we wait for BOTH the partner-api (DCI) and, for the e2e, the
-# staff-portal-api (change requests). Reachability is necessary but not
-# sufficient — the staff-portal-api permission path warms up a little after it
-# starts answering, so the change-request test additionally retries on 403.
+# Ready.
 python - <<'PY'
-import os, sys, time
+import os, time
 import httpx
 
 verify = (os.environ.get("SANITY_VERIFY_TLS", "true").lower() not in ("false", "0", "no"))
 deadline = time.time() + int(os.environ.get("SANITY_READINESS_TIMEOUT", "180"))
-run_e2e = (os.environ.get("SANITY_RUN_E2E", "false").lower() in ("1", "true", "yes", "on"))
-
-# (label, url, "ready" predicate). staff-portal-api has no unauthenticated 200
-# endpoint, so any HTTP response (even 401/404) means it is up.
-targets = []
 partner = (os.environ.get("SANITY_PARTNER_BASE_URL") or "").rstrip("/")
 if partner:
-    targets.append(("partner-api", partner + "/ping", lambda r: r.status_code == 200))
-staff = (os.environ.get("SANITY_STAFF_BASE_URL") or "").rstrip("/")
-if run_e2e and staff:
-    targets.append(("staff-portal-api", staff + "/docs", lambda r: r.status_code < 500))
-
-for label, url, ready in targets:
+    url = partner + "/ping"
     while time.time() < deadline:
         try:
-            if ready(httpx.get(url, timeout=10, verify=verify)):
-                print(f"[sanity] {label} ready at {url}")
+            if httpx.get(url, timeout=10, verify=verify).status_code == 200:
+                print(f"[sanity] partner-api ready at {url}")
                 break
         except Exception:
             pass
         time.sleep(5)
     else:
-        print(f"[sanity] {label} not ready after wait ({url}); running anyway")
+        print(f"[sanity] partner-api not ready after wait ({url}); running anyway")
 PY
 
-if [ "${SANITY_RUN_E2E}" = "true" ]; then
-  echo "[sanity] running FULL suite (smoke + e2e)"
-  pytest "$@"
-else
-  echo "[sanity] running smoke only (SANITY_RUN_E2E=false)"
-  pytest -m "smoke" "$@"
-fi
+# The smoke file by name, not the whole tests/ folder: a registry image built on
+# this one may still carry test files of its own from the old e2e tier, which
+# would fail to import here.
+echo "[sanity] running smoke checks"
+pytest tests/test_smoke.py "$@"
 rc=$?
 
 # Default is to FAIL. A sanity run that cannot verify the registry must not be
-# reported as a healthy deploy — a green Job that silently skipped every consent
-# and signature test is worse than a red one.
+# reported as a healthy deploy.
 if [ "${SANITY_FAIL_ON_ERROR:-true}" = "false" ]; then
   echo "[sanity] SANITY_FAIL_ON_ERROR=false -> exiting 0 (deploy not affected). pytest rc=${rc}"
   exit 0

@@ -21,8 +21,8 @@ matching image and adds only its own domain model.
 | `db-seed/Dockerfile` | `openg2p/openg2p-registry-db-seed` | postgres-client + seeding machinery + `openg2p-data` + the reference registry's seed |
 
 The Next.js Staff Portal UI image (`openg2p/openg2p-registry-staff-ui`) is built
-separately by `.github/workflows/docker-staff-portal-ui.yml`; the sanity/e2e
-image (`openg2p/openg2p-registry-sanity-tests`) by the same build-publish flow.
+separately by `.github/workflows/docker-staff-portal-ui.yml`; the sanity
+image (`openg2p/openg2p-registry-sanity-tests`, smoke checks) by the same build-publish flow.
 
 ## The extension contract (Option C — env-selected module)
 

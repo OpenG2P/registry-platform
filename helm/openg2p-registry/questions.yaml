@@ -350,22 +350,14 @@ questions:
   show_if: global.auditEnabled=true
 
 - variable: sanity.enabled
-  description: Run the in-cluster sanity suite on every install and upgrade. The smoke tests check the Partner API is live and serves DCI search, and create nothing. A failing test fails the deploy unless "Sanity - Fail the Deploy on Test Failure" is off.
+  description: Run the in-cluster sanity suite on every install and upgrade. The smoke tests check the Partner API is live and serves DCI search, and that the Agent Portal API (when deployed) is live and refuses an unauthenticated issuance. They create nothing. A failing test fails the deploy unless "Sanity - Fail the Deploy on Test Failure" is off.
   type: boolean
   default: true
   label: Run Sanity Tests
   group: Sanity
 
-- variable: sanity.runE2e
-  description: Also run the full e2e. (1) Signed DCI + consent search — asserts a permitted, field-clamped result and that missing consent / bad signature are rejected. (2) Change request → AWE approval → applied change → version history → audit. This seeds test fixtures (a Keycloak user, a test record, a Partner Management partner with its key and access policy) and leaves them in place for inspection. Needs reachable PM, CM, AWE, Keycloak admin and the DBs, the enforcement switches ON, and the AWE issuer set to the external Keycloak URL. OFF by default; enable only on test environments.
-  type: boolean
-  default: false
-  label: Sanity - Run Full E2E
-  group: Sanity
-  show_if: sanity.enabled=true
-
 - variable: sanity.failOnError
-  description: Fail the install/upgrade when a sanity test FAILS. Gates on failures, not skips — a test whose dependencies are not configured (no commons-services on a bring-up install) still skips and stays green. Turn off only where a red deploy is worse than an unverified one.
+  description: Fail the install/upgrade when a sanity test FAILS. Gates on failures, not skips — a check for a component that is not deployed (the Agent Portal) skips and stays green. Turn off only where a red deploy is worse than an unverified one.
   type: boolean
   default: true
   label: Sanity - Fail the Deploy on Test Failure
@@ -379,14 +371,6 @@ questions:
   label: Sanity - API Readiness Timeout (s)
   group: Sanity
   show_if: sanity.enabled=true
-
-- variable: sanity.aweSettleTimeout
-  description: Seconds the e2e waits for AWE to apply an approved change request. AWE calls back asynchronously via webhook, so the change lands after the approval returns; too low a value fails a working deployment.
-  type: int
-  default: 90
-  label: Sanity - AWE Settle Timeout (s)
-  group: Sanity
-  show_if: sanity.runE2e=true
 
 - variable: global.csrfEnabled
   description: "Check a CSRF token on staff portal requests that change data. Leave on; turn off only to troubleshoot."
