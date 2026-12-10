@@ -9,7 +9,18 @@ from openg2p_fastapi_common.app import Initializer as BaseInitializer
 from openg2p_registry_core.app import Initializer as CoreInitializer
 from openg2p_registry_extensions.app import Initializer as ExtensionsInitializer
 
-from .controllers import VcIssuanceController, VcVerificationController
+from .controllers import (
+    G2PChangeRequestCoreController,
+    G2PIntakeFormDataController,
+    G2PIntakeFormMetadataController,
+    G2PRegisterChangerequestController,
+    G2PRegisterDataController,
+    G2PRegisterMetadataController,
+    G2PRegisterSectionMetadataController,
+    G2PRegisterTabMetadataController,
+    VcIssuanceController,
+    VcVerificationController,
+)
 from .helpers import RequestResponseHelper
 from .services import (
     CredentialVerificationService,
@@ -26,6 +37,15 @@ _logger = logging.getLogger(_config.logging_default_logger_name)
 class Initializer(BaseInitializer):
     def initialize(self, **kwargs):
         RequestResponseHelper()
+        G2PRegisterMetadataController().post_init()
+        G2PRegisterTabMetadataController().post_init()
+        G2PRegisterSectionMetadataController().post_init()
+        G2PRegisterDataController().post_init()
+        G2PRegisterChangerequestController().post_init()
+        G2PChangeRequestCoreController().post_init()
+        G2PIntakeFormMetadataController().post_init()
+        G2PIntakeFormDataController().post_init()
+
         RegistryLookupService()
         BeneficiaryAuthService()
         CertifyIssuanceService()

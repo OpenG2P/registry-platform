@@ -182,14 +182,14 @@ if [ "${FUNC_SKIP_STACK:-0}" != "1" ]; then
   echo "[compose-gate] seeding IAM RBAC (application, roles, permissions)..."
   "${COMPOSE[@]}" exec -T postgres \
     psql -U iam_service_user -d iam_service <<'EOSQL'
-    INSERT INTO staff_portal_applications
-      (id, application_mnemonic, application_description, active, is_self_registered, created_at, updated_at)
-    SELECT 100, 'registry-staff-portal', 'Registry Platform', true, true, NOW(), NOW()
+    INSERT INTO applications
+      (id, application_mnemonic, application_description, application_type, active, is_self_registered, is_registry, created_at, updated_at)
+    SELECT 100, 'registry-staff-portal', 'Registry Platform', 'staff', true, true, true, NOW(), NOW()
     WHERE NOT EXISTS (
-      SELECT 1 FROM staff_portal_applications WHERE application_mnemonic = 'registry-staff-portal'
+      SELECT 1 FROM applications WHERE application_mnemonic = 'registry-staff-portal'
     );
 
-    INSERT INTO staff_application_permissions (id, application_id, permission_mnemonic, permission_description, active, created_at, updated_at)
+    INSERT INTO application_permissions (id, application_id, permission_mnemonic, permission_description, active, created_at, updated_at)
     VALUES
       (100, 100, 'intakeFormDefinition:view',      'intakeFormDefinition:view',      true, NOW(), NOW()),
       (101, 100, 'intakeFormDefinition:edit',      'intakeFormDefinition:edit',      true, NOW(), NOW()),
@@ -254,16 +254,16 @@ if [ "${FUNC_SKIP_STACK:-0}" != "1" ]; then
       (159, 100, 'incomingMessage:view',           'incomingMessage:view',           true, NOW(), NOW())
     ON CONFLICT (id) DO NOTHING;
 
-    INSERT INTO staff_roles (id, application_id, role_mnemonic, role_description, active, created_at, updated_at)
+    INSERT INTO roles (id, application_id, role_mnemonic, role_description, active, created_at, updated_at)
     VALUES
       (100, 100, 'Operations Administrator', 'Operations Administrator', true, NOW(), NOW()),
       (101, 100, 'Technical Administrator',  'Technical Administrator',  true, NOW(), NOW())
     ON CONFLICT (id) DO NOTHING;
 
-    INSERT INTO staff_role_permissions (role_id, permission_id, active, created_at, updated_at)
+    INSERT INTO role_permissions (role_id, permission_id, active, created_at, updated_at)
     SELECT r.id, p.id, true, NOW(), NOW()
-    FROM staff_roles r
-    CROSS JOIN staff_application_permissions p
+    FROM roles r
+    CROSS JOIN application_permissions p
     WHERE r.application_id = 100
       AND p.application_id = 100
     ON CONFLICT DO NOTHING;

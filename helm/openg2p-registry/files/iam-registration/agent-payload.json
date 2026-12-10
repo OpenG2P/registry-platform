@@ -1,6 +1,7 @@
 {
   "application_mnemonic": "__APPLICATION_MNEMONIC__",
   "application_url": "__APPLICATION_URL__",
+  "is_registry": false,
   "application_description": "__APPLICATION_DESCRIPTION__",
   "active": true,
   "permissions": [

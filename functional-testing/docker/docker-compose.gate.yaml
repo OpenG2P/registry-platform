@@ -141,7 +141,7 @@ services:
   # ── Commons platform services ──────────────────────────────────────────────
 
   iam-staff-portal-api:
-    image: openg2p/iam-staff-portal-api:1.4.2
+    image: openg2p/iam-staff-api:1.5.0-rc.171
     environment:
       IAM_STAFF_DB_HOSTNAME: postgres
       IAM_STAFF_DB_PORT: "5432"

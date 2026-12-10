@@ -72,11 +72,17 @@ spec:
               value: {{ tpl .Values.global.authClientId $ | quote }}
             - name: APP_URL
               value: {{ printf "https://%s" (tpl .Values.global.registryHostname $) | quote }}
-            - name: APP_API_URL
+            - name: STAFF_API_URL
               {{- if .Values.iamRegister.apiUrl }}
               value: {{ tpl .Values.iamRegister.apiUrl $ | quote }}
               {{- else }}
               value: {{ printf "https://%s" (tpl .Values.staffApi.hostname $) | quote }}
+              {{- end }}
+            - name: AGENT_API_URL
+              {{- if .Values.iamRegister.agentApiUrl }}
+              value: {{ tpl .Values.iamRegister.agentApiUrl $ | quote }}
+              {{- else }}
+              value: {{ printf "https://%s" (tpl .Values.agentPortalApi.hostname $) | quote }}
               {{- end }}
             # Human-readable name of THIS registry in the IAM tile. Values-driven
             # so a variant chart (e.g. a farmer or social registry) names itself correctly — the
@@ -95,10 +101,11 @@ spec:
           args:
             - |
               set -eu
-              echo "Building registration payload for ${APP_MNEMONIC} -> ${APP_URL} (api ${APP_API_URL})"
+              echo "Building registration payload for ${APP_MNEMONIC} -> ${APP_URL} (staff ${STAFF_API_URL}, agent ${AGENT_API_URL})"
               sed -e "s|__APPLICATION_MNEMONIC__|${APP_MNEMONIC}|g" \
                   -e "s|__APPLICATION_URL__|${APP_URL}|g" \
-                  -e "s|__API_URL__|${APP_API_URL}|g" \
+                  -e "s|__STAFF_API_URL__|${STAFF_API_URL}|g" \
+                  -e "s|__AGENT_API_URL__|${AGENT_API_URL}|g" \
                   -e "s|__APPLICATION_DESCRIPTION__|${APP_DESCRIPTION}|g" \
                   /payload/payload.json > /tmp/body.json
 
