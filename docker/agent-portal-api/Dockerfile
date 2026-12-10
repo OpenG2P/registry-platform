@@ -15,12 +15,12 @@
 # Build context = repo root (so core/ and apis/ are reachable).
 FROM python:3.12.11-alpine3.22
 
-ARG FASTAPI_COMMON_REF=develop
+ARG FASTAPI_COMMON_REF=1.3
 # iam-core comes from GitLab. github.com/openg2p/iam-service was frozen on
 # 2026-08-20 ("Moved to GitLab: openg2p/iam (read-only; build/publish
 # disabled)"), so a build pointed there silently pins iam-core to that day
 # and every later IAM change is missing from this image -- with no error.
-ARG IAM_CORE_REF=develop
+ARG IAM_CORE_REF=1.5
 # Registry core imports the notification connector (openg2p_notification),
 # so every image that installs core installs it too.
 ARG NOTIFICATION_REPO=openg2p/notifications
