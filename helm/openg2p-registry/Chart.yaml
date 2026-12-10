@@ -61,7 +61,7 @@ dependencies:
     repository: https://openg2p.github.io/openg2p-helm
     condition: idgenerator.enabled
   - name: keycloak-init
-    version: 0.0.0-develop.60
+    version: 0.0.0-develop.62
     repository: https://openg2p.github.io/openg2p-helm
     condition: keycloak-init.enabled
   - name: registry-connector
