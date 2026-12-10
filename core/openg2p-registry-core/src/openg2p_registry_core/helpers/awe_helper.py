@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import httpx
 from openg2p_fastapi_common.service import BaseService
@@ -139,6 +139,11 @@ class AweHelper(BaseService):
         )
 
     @staticmethod
+    def _policy_key_param(policy_key: Union[str, Sequence[str]]) -> Union[str, list[str]]:
+        """One key as is; several as a list, which httpx sends as a repeated parameter."""
+        return policy_key if isinstance(policy_key, str) else list(policy_key)
+
+    @staticmethod
     def _raise_for_awe_error(response: httpx.Response) -> None:
         """Parse the AWE error envelope and raise ``AWEClientError`` on failure."""
         if response.is_success:
@@ -234,11 +239,17 @@ class AweHelper(BaseService):
         token: str,
         *,
         status: Optional[str] = None,
+        policy_key: Union[str, Sequence[str], None] = None,
     ) -> Dict[str, Any]:
-        """Return task counts for the caller grouped by artifact type."""
+        """Return task counts for the caller grouped by artifact type.
+
+        ``policy_key`` (one key or several) counts only tasks of those policies.
+        """
         params: Dict[str, Any] = {}
         if status is not None:
             params["status"] = status
+        if policy_key is not None:
+            params["policy_key"] = self._policy_key_param(policy_key)
 
         response = await self._request(
             "GET", "/v1/awe/tasks/stats", token=token, params=params
@@ -254,7 +265,7 @@ class AweHelper(BaseService):
         request_id: Optional[str] = None,
         status: Optional[str] = None,
         artifact_type: Optional[str] = None,
-        policy_key: Optional[str] = None,
+        policy_key: Union[str, Sequence[str], None] = None,
         search_text: Optional[str] = None,
         page: int = 1,
         page_size: int = 25,
@@ -296,7 +307,7 @@ class AweHelper(BaseService):
         *,
         request_id: Optional[str] = None,
         artifact_type: Optional[str] = None,
-        policy_key: Optional[str] = None,
+        policy_key: Union[str, Sequence[str], None] = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Dict[str, Any]:
@@ -317,15 +328,40 @@ class AweHelper(BaseService):
         *,
         request_id: str,
         page_size: int = 100,
+        policy_key: Union[str, Sequence[str], None] = None,
     ) -> Dict[str, Any]:
         """Return every task for a request (all assignees, all statuses)."""
         return await self._list_tasks(
             token,
             assignee="*",
             request_id=request_id,
+            policy_key=policy_key,
             page=1,
             page_size=page_size,
         )
+
+    async def find_task(
+        self,
+        token: str,
+        task_id: str,
+        *,
+        policy_key: Union[str, Sequence[str]],
+    ) -> Optional[Dict[str, Any]]:
+        """Return the task if it belongs to one of these policies, else ``None``.
+
+        Any assignee and any status: it answers "is this task one of ours",
+        not "may the caller act on it" (AWE still checks that).
+        """
+        result = await self._list_tasks(
+            token,
+            assignee="",
+            task_id=task_id,
+            policy_key=policy_key,
+            page=1,
+            page_size=1,
+        )
+        items = result.get("items") or []
+        return items[0] if items else None
 
     # ------------------------------------------------------------------
     # 3. List all open tasks
@@ -337,7 +373,7 @@ class AweHelper(BaseService):
         *,
         request_id: Optional[str] = None,
         artifact_type: Optional[str] = None,
-        policy_key: Optional[str] = None,
+        policy_key: Union[str, Sequence[str], None] = None,
         page: int = 1,
         page_size: int = 25,
     ) -> Dict[str, Any]:
@@ -647,9 +683,10 @@ class AweHelper(BaseService):
         *,
         assignee: str = "me",
         request_id: Optional[str] = None,
+        task_id: Optional[str] = None,
         status: Optional[str] = None,
         artifact_type: Optional[str] = None,
-        policy_key: Optional[str] = None,
+        policy_key: Union[str, Sequence[str], None] = None,
         search_text: Optional[str] = None,
         page: int = 1,
         page_size: int = 25,
@@ -661,12 +698,14 @@ class AweHelper(BaseService):
         }
         if request_id is not None:
             params["request_id"] = request_id
+        if task_id is not None:
+            params["task_id"] = task_id
         if status is not None:
             params["status"] = status
         if artifact_type is not None:
             params["artifact_type"] = artifact_type
         if policy_key is not None:
-            params["policy_key"] = policy_key
+            params["policy_key"] = self._policy_key_param(policy_key)
         if search_text is not None:
             params["search_text"] = search_text
 

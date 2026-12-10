@@ -7,7 +7,11 @@ from sqlalchemy import select
 from ..errors import G2PRegistryErrorCodes, G2PRegistryException
 from ..helpers import AWEClientError, AweHelper
 from ..helpers.awe_status_summary import parse_awe_request_status_summary
-from ..models import G2PIntakeFormSubmission, G2PRegisterChangeRequest
+from ..models import (
+    G2PIntakeFormSubmission,
+    G2PRegisterChangeRequest,
+    G2PRegistryAwePolicyConfiguration,
+)
 from ..services.g2p_register_change_request_service import G2PRegisterChangeRequestService
 from ..models.enum import ApprovalStatusEnum
 from ..schemas.awe_proxy import (
@@ -53,19 +57,75 @@ class G2PAweProxyControllerService(BaseService):
             message=message,
         )
 
+    # One AWE serves every registry, and one person can approve for several
+    # (the same staff user in the Farmer and the Agents Registry). AWE knows
+    # tasks by assignee, not by registry, so each registry asks only for tasks
+    # of its own policies: the policy keys in its AWE policy configuration.
+
+    @staticmethod
+    async def _own_policy_keys() -> list[str]:
+        """This registry's AWE policy keys (from its AWE policy configuration)."""
+        session_maker = get_async_session_maker()
+        async with session_maker() as session:
+            rows = await session.execute(
+                select(G2PRegistryAwePolicyConfiguration.policy_key).distinct()
+            )
+            return sorted({key for key in rows.scalars().all() if key})
+
+    @staticmethod
+    def _empty_page(page: int, page_size: int) -> dict[str, Any]:
+        return {"items": [], "total": 0, "page": page, "page_size": page_size, "pages": 1}
+
+    @staticmethod
+    def _task_not_found() -> G2PRegistryException:
+        return G2PRegistryException(
+            code=G2PRegistryErrorCodes.AWE_TASK_NOT_FOUND.value[1],
+            message=G2PRegistryErrorCodes.AWE_TASK_NOT_FOUND.value[0],
+        )
+
+    async def _ensure_own_task(self, task_id: str, bearer_token: str) -> None:
+        """Refuse a task of another registry's policy (as if it did not exist)."""
+        keys = await self._own_policy_keys()
+        if not keys:
+            raise self._task_not_found()
+        try:
+            task = await AweHelper.get_component().find_task(bearer_token, task_id, policy_key=keys)
+        except AWEClientError as exc:
+            raise self._wrap_awe_error(exc) from exc
+        if task is None:
+            raise self._task_not_found()
+
+    async def _get_own_request(self, request_id: str, bearer_token: str) -> dict[str, Any]:
+        """The AWE request, if it is one of this registry's policies."""
+        try:
+            request = await AweHelper.get_component().get_request(bearer_token, request_id)
+        except AWEClientError as exc:
+            raise self._wrap_awe_error(exc) from exc
+        if request.get("policy_key") not in await self._own_policy_keys():
+            raise G2PRegistryException(
+                code=G2PRegistryErrorCodes.AWE_REQUEST_NOT_FOUND.value[1],
+                message=G2PRegistryErrorCodes.AWE_REQUEST_NOT_FOUND.value[0],
+            )
+        return request
+
     async def list_my_tasks(
         self,
         payload: ListMyAweTasksPayload,
         *,
         bearer_token: str,
     ) -> dict[str, Any]:
+        keys = await self._own_policy_keys()
+        if payload.policy_key:
+            keys = [payload.policy_key] if payload.policy_key in keys else []
+        if not keys:
+            return self._empty_page(payload.page, payload.page_size)
         try:
             return await AweHelper.get_component().list_my_tasks(
                 bearer_token,
                 request_id=payload.request_id,
                 status=payload.status,
                 artifact_type=payload.artifact_type,
-                policy_key=payload.policy_key,
+                policy_key=keys,
                 search_text=payload.search_text,
                 page=payload.page,
                 page_size=payload.page_size,
@@ -79,11 +139,15 @@ class G2PAweProxyControllerService(BaseService):
         *,
         bearer_token: str,
     ) -> dict[str, Any]:
+        keys = await self._own_policy_keys()
+        if not keys:
+            return self._empty_page(1, payload.page_size)
         try:
             return await AweHelper.get_component().list_tasks_for_request(
                 bearer_token,
                 request_id=payload.request_id,
                 page_size=payload.page_size,
+                policy_key=keys,
             )
         except AWEClientError as exc:
             raise self._wrap_awe_error(exc) from exc
@@ -94,10 +158,14 @@ class G2PAweProxyControllerService(BaseService):
         *,
         bearer_token: str,
     ) -> dict[str, Any]:
+        keys = await self._own_policy_keys()
+        if not keys:
+            return {"total": 0, "change_request_count": 0, "intake_form_count": 0}
         try:
             return await AweHelper.get_component().my_task_stats(
                 bearer_token,
                 status=payload.status,
+                policy_key=keys,
             )
         except AWEClientError as exc:
             raise self._wrap_awe_error(exc) from exc
@@ -108,6 +176,7 @@ class G2PAweProxyControllerService(BaseService):
         *,
         bearer_token: str,
     ) -> dict[str, Any]:
+        await self._ensure_own_task(payload.task_id, bearer_token)
         await self._validate_artifact_in_flight(payload.artifact_type, payload.artifact_id, payload.current_stage)
         # Disabled: do not block approve decisions when earlier pending CRs exist.
         # await self._validate_change_request_sequence_for_decision(
@@ -151,6 +220,7 @@ class G2PAweProxyControllerService(BaseService):
         *,
         bearer_token: str,
     ) -> dict[str, Any]:
+        await self._ensure_own_task(payload.task_id, bearer_token)
         try:
             return await AweHelper.get_component().claim_task(bearer_token, payload.task_id)
         except AWEClientError as exc:
@@ -162,10 +232,7 @@ class G2PAweProxyControllerService(BaseService):
         *,
         bearer_token: str,
     ) -> dict[str, Any]:
-        try:
-            return await AweHelper.get_component().get_request(bearer_token, payload.request_id)
-        except AWEClientError as exc:
-            raise self._wrap_awe_error(exc) from exc
+        return await self._get_own_request(payload.request_id, bearer_token)
 
     async def get_request_events(
         self,
@@ -173,6 +240,7 @@ class G2PAweProxyControllerService(BaseService):
         *,
         bearer_token: str,
     ) -> list[dict[str, Any]]:
+        await self._get_own_request(payload.request_id, bearer_token)
         try:
             return await AweHelper.get_component().get_request_events(
                 bearer_token, payload.request_id
