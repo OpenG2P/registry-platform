@@ -207,7 +207,7 @@ const DateSegmentsInput = ({
             placeholder={key}
             value={segments[key]}
             disabled={disabled}
-            className="bg-transparent p-0 text-center disabled:cursor-not-allowed"
+            className="owt-date-segment bg-transparent p-0 text-center disabled:cursor-not-allowed"
             style={{
               width: segments[key] ? `${SEGMENT_LENGTH[key] + 0.3}ch` : SEGMENT_WIDTH[key],
               flexShrink: 0,

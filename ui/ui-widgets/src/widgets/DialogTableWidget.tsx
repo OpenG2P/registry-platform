@@ -637,7 +637,8 @@ export const DialogTableWidget = ({ config }: DialogTableWidgetProps) => {
           text-overflow: unset !important;
         }
 
-        .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]),
+        /* Not a date field's DD / MM / YYYY parts: they keep their own widths inside the field's 180px box. */
+        .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]):not(.owt-date-segment),
         .dialog-table-modal .dialog-table-field select,
         .dialog-table-modal .dialog-table-field textarea {
           width: 180px !important;
@@ -660,7 +661,7 @@ export const DialogTableWidget = ({ config }: DialogTableWidgetProps) => {
             flex: none !important;
           }
 
-          .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]),
+          .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]):not(.owt-date-segment),
           .dialog-table-modal .dialog-table-field select,
           .dialog-table-modal .dialog-table-field textarea {
             width: 100% !important;
