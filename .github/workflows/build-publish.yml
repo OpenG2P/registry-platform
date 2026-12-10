@@ -32,6 +32,7 @@ jobs:
     # staff-ui image builds. Tags retag that RC image; develop uses [skip ci]
     # on the widget pin. Job-level `if` cannot use regex.
     if: >-
+      github.repository == 'OpenG2P/registry-platform' &&
       github.ref_type == 'branch' && contains(github.ref_name, '.') &&
       github.ref != 'refs/heads/develop'
     runs-on: ubuntu-latest
@@ -116,7 +117,10 @@ jobs:
 
   build-publish:
     needs: await-widgets
+    # Push events fire in every fork. Images publish only from upstream.
+    # Pull requests do not trigger this workflow; UI CI covers those.
     if: >-
+      github.repository == 'OpenG2P/registry-platform' &&
       always() &&
       (needs.await-widgets.result == 'skipped' ||
        (needs.await-widgets.result == 'success' && needs.await-widgets.outputs.proceed == 'true'))
