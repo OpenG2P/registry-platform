@@ -4,6 +4,8 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from openg2p_registry_core.errors import G2PRegistryException
+from sqlalchemy import Column, String
+from sqlalchemy.orm import declarative_base
 
 from openg2p_registry_partner_api.audit_context import set_audit_actor, set_audit_outcome
 from openg2p_registry_partner_api.audit_middleware import AuditMiddleware
@@ -94,6 +96,99 @@ def test_a_register_names_the_columns_that_hold_its_subject(monkeypatch):
         _records_check([cow, neighbours], "946053125409", "Animal", owner, monkeypatch)
     # Other registers keep the default.
     _records_check([{"foundational_id": "946053125409"}], "946053125409", "Farmer", owner, monkeypatch)
+
+
+# --- an activity register's subject is the consented person's ------------------
+
+_TestModel = declarative_base()
+
+
+class _CropSownActivity(_TestModel):
+    """Stands in for an activity model: the columns the check queries."""
+
+    __tablename__ = "test_subject_link_activity"
+    activity_id = Column(String, primary_key=True)
+    subject_id = Column(String)
+    farmer_national_id = Column(String)
+
+
+class _Session:
+    """Answers each query in turn with the next value (the first column of the first row)."""
+
+    def __init__(self, answers):
+        self.answers, self.queries = list(answers), 0
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, _statement):
+        self.queries += 1
+        value = self.answers.pop(0)
+
+        class _Result:
+            def scalar(self):
+                return value
+
+        return _Result()
+
+
+async def _link_check(monkeypatch, answers, *, searched="FR-0007", consent="946053125409", found=False,
+                      fields=("farmer_national_id",)):
+    session = _Session(answers)
+
+    class _Domain:
+        subject_id_fields = tuple(fields)
+
+    class _Registry:
+        def resolve_classes(self, _mnemonic):
+            return _CropSownActivity, None
+
+        def domain_service(self, _mnemonic):
+            return _Domain()
+
+    monkeypatch.setattr(g2p_dci_service.G2PActivityRegistryService, "get_component", staticmethod(lambda: _Registry()))
+    monkeypatch.setattr(g2p_dci_service, "get_async_session_maker", lambda: (lambda: session))
+    service = G2PDciService.__new__(G2PDciService)
+    await service._require_subject_link("CropSown", searched, consent, found=found)
+    return session.queries
+
+
+@pytest.mark.asyncio
+async def test_the_consented_person_searched_directly_needs_no_lookup(monkeypatch):
+    assert await _link_check(monkeypatch, [], searched="946053125409") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_subject_linked_to_the_consented_person_is_allowed(monkeypatch):
+    assert await _link_check(monkeypatch, ["act-1"], found=True) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_farmer_with_no_records_gets_no_record_not_a_refusal(monkeypatch):
+    """A farmer who sowed nothing: no link can be found, and there is nothing to return."""
+    assert await _link_check(monkeypatch, [None, None], found=False) == 2
+    # Nor when the register names no link fields.
+    assert await _link_check(monkeypatch, [None], found=False, fields=()) == 1
+
+
+@pytest.mark.asyncio
+async def test_another_persons_records_are_refused(monkeypatch):
+    # Nothing matched the search (e.g. a crop year filter), but the subject has records
+    # that are not the consented person's.
+    with pytest.raises(G2PRegistryException):
+        await _link_check(monkeypatch, [None, "act-9"], found=False)
+    # The search found records and none links to the consented person.
+    with pytest.raises(G2PRegistryException):
+        await _link_check(monkeypatch, [None], found=True)
+
+
+@pytest.mark.asyncio
+async def test_no_subject_searched_is_refused(monkeypatch):
+    with pytest.raises(G2PRegistryException):
+        await _link_check(monkeypatch, [], searched=None)
 
 
 # --- audit ---------------------------------------------------------------------

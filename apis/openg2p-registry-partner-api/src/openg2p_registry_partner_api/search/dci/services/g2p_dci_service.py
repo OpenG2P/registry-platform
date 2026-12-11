@@ -172,12 +172,16 @@ class G2PDciService(BaseService):
 
             # The consent names one person: what is returned must be theirs. This
             # check runs whatever the search returned (even nothing): the searched
-            # subject itself must be the consented one.
+            # subject itself must be the consented one, except that a subject with no
+            # records in the register at all gets no record (nothing to return).
             if consent_subject:
                 if is_activity:
                     searched = subject_id or (query_result.search_text if query_result else None)
-                    # Raises when nothing was searched for (no subject) or it is not the consented person.
-                    await self._require_subject_link(search_criteria.reg_type, searched, consent_subject)
+                    # Raises when nothing was searched for (no subject), or the subject is not the
+                    # consented person and has records here.
+                    await self._require_subject_link(
+                        search_criteria.reg_type, searched, consent_subject, found=bool(search_result_data)
+                    )
                     # A text search can match other subjects' activities: all must be the searched one's.
                     if any(self._deep_search_result_data_to_dict(d).get("subject_id") != searched
                            for d in (search_result_data or [])):
@@ -447,10 +451,17 @@ class G2PDciService(BaseService):
                     message="The consent's subject is not the person searched",
                 )
 
-    async def _require_subject_link(self, register_mnemonic: str, searched: Optional[str], consent_subject: str):
+    async def _require_subject_link(
+        self, register_mnemonic: str, searched: Optional[str], consent_subject: str, found: bool = True
+    ):
         """Activity register: the searched subject is the consented person, or the
         register's own data links the two (its subject_id_fields, e.g. a register
-        ID recorded with the person's Fayda FAN)."""
+        ID recorded with the person's Fayda FAN).
+
+        A subject with no records in the register at all (e.g. a farmer who sowed
+        nothing) cannot be linked, but has nothing to protect either: when the
+        search found nothing (``found`` false), the answer is no record, not a
+        refusal. A subject whose records here are another person's is refused."""
         if searched and searched == consent_subject:
             return
         denied = G2PRegistryException(
@@ -461,23 +472,31 @@ class G2PDciService(BaseService):
             raise denied
         registry = G2PActivityRegistryService.get_component() or G2PActivityRegistryService()
         model, _ = registry.resolve_classes(register_mnemonic)
+        if model is None:
+            raise denied
         fields = [
             getattr(model, name) for name in registry.domain_service(register_mnemonic).subject_id_fields
-            if model is not None and hasattr(model, name)
+            if hasattr(model, name)
         ]
-        if not fields:
-            raise denied
         session_maker = get_async_session_maker()
         async with session_maker() as session:
-            linked = (
-                await session.execute(
-                    select(model.activity_id)
-                    .where(model.subject_id == searched, or_(*[field == consent_subject for field in fields]))
-                    .limit(1)
-                )
-            ).scalar()
-        if not linked:
-            raise denied
+            if fields:
+                linked = (
+                    await session.execute(
+                        select(model.activity_id)
+                        .where(model.subject_id == searched, or_(*[field == consent_subject for field in fields]))
+                        .limit(1)
+                    )
+                ).scalar()
+                if linked:
+                    return
+            if not found:
+                has_records = (
+                    await session.execute(select(model.activity_id).where(model.subject_id == searched).limit(1))
+                ).scalar()
+                if not has_records:
+                    return
+        raise denied
 
     async def _allowed_fields(
         self, consent_scopes_by_ref: Optional[Dict[str, ConsentScopeGrant]], reference_id: str
