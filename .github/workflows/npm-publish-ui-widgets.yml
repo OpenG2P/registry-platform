@@ -29,7 +29,10 @@ on:
 jobs:
   publish-dev:
     # develop + RC (N.N). Exact N.N vs noise like ci/foo.bar is gated below.
+    # Push events fire in every fork; npm trusted publishing is only set up
+    # for OpenG2P/registry-platform, so a fork push must not run this job.
     if: >-
+      github.repository == 'OpenG2P/registry-platform' &&
       github.event_name == 'push' && github.ref_type == 'branch' &&
       (github.ref == 'refs/heads/develop' || contains(github.ref_name, '.'))
     runs-on: ubuntu-latest
@@ -246,7 +249,10 @@ jobs:
 
   publish-release:
     # Frozen latest only — never on develop / RC / tag pushes.
-    if: github.event_name == 'workflow_dispatch'
+    # Manual dispatch on a fork must not attempt the upstream npm publish.
+    if: >-
+      github.repository == 'OpenG2P/registry-platform' &&
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     concurrency:
       group: npm-publish-ui-widgets-release
