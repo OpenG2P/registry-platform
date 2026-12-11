@@ -42,18 +42,19 @@ global:
   # Redis
   redisInstallationName: '{{ .Release.Name }}-redis-master'
 
-  # Object store. The Service is the Garage pod commons installs. Credentials
-  # are the secret that pod's init job writes (root-user/root-password
+  # Object store: any S3 API. By default the commons Garage at its public
+  # hostname (commons-base global.s3Hostname). It must be an address browsers
+  # can reach, because the same address signs the presigned URLs the portals
+  # open (documents, record images). Templated, e.g. garage.{{ baseDomain }}.
+  # Credentials are the secret the Garage init job writes (root-user/root-password
   # read-write, readonly-user/readonly-password).
-  s3ServiceName: commons-garage
-  s3Port: "3900"
+  s3ServiceName: 'garage.{{ tpl .Values.global.baseDomain $ }}'
+  s3Port: "443"
   s3Secret: commons-s3
   s3AccessKey: root-user
   s3SecretKey: root-password
   s3ReadonlyAccessKey: readonly-user
   s3ReadonlySecretKey: readonly-password
-  # host:port without scheme. Presigned URLs use this same address.
-  # s3ServiceName is a literal, so one tpl of this string expands it.
   # Buckets — hard-set to match DocumentBucket enum values used by the
   # platform document handler (physical bucket name == enum value). The
   # handler also uses 'import-files' and 'export-files'. All five must exist in
@@ -65,8 +66,8 @@ global:
   # is variant-specific (upload_images.py ships in a variant's db-seed image, not
   # this one) because the images belong to that variant's sample records.
   documentsBucketName: 'documents'
-  # In-cluster Garage speaks plain HTTP.
-  s3Secure: false
+  # HTTPS through the gateway. Off only for a plain-HTTP endpoint.
+  s3Secure: true
 
   # Security & Authentication
   keymanagerInstallationName: commons-services-keymanager
@@ -764,7 +765,7 @@ partnerApi:
     # Search identifier type -> consent subject ID type (global.consentSubjectIdTypes).
     REGISTRY_PARTNER_API_CONSENT_SUBJECT_ID_TYPES: '{{ .Values.global.consentSubjectIdTypes | default dict | toJson }}'
 
-    REGISTRY_PARTNER_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_PARTNER_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_PARTNER_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # Match documentsBucketName so partner-served record-image URLs resolve.
     REGISTRY_PARTNER_API_S3_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
@@ -962,7 +963,7 @@ beneApi:
 
     REGISTRY_BENE_PORTAL_API_OPENAPI_ROOT_PATH: '{{ .Values.openapiRootPath }}'
 
-    REGISTRY_BENE_PORTAL_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_BENE_PORTAL_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_BENE_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # DocumentBucket.TEMPLATES hard-sets the physical bucket to "templates".
     REGISTRY_BENE_PORTAL_API_S3_BUCKET_NAME: "templates"
@@ -1367,7 +1368,7 @@ agentPortalApi:
 
     # IAM — the `agent` realm client this API validates tokens against.
     REGISTRY_AGENT_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.agentKeycloakClientId $ }}'
-    REGISTRY_AGENT_PORTAL_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_AGENT_PORTAL_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_AGENT_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     REGISTRY_AGENT_PORTAL_API_S3_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
     REGISTRY_AGENT_PORTAL_API_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
@@ -1597,7 +1598,7 @@ staffApi:
     REGISTRY_STAFF_PORTAL_API_CSRF_ENABLED: '{{ .Values.global.csrfEnabled }}'
     REGISTRY_STAFF_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
     REGISTRY_STAFF_PORTAL_API_AUTH_OIDC_CLIENT_ID: staff-portal
-    REGISTRY_STAFF_PORTAL_API_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_STAFF_PORTAL_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_STAFF_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # Record images (incl. db-seed uploads) live in documentsBucketName; this must
     # match so staff-portal presigned record-image URLs resolve.
@@ -1835,7 +1836,7 @@ staffUi:
     APP_URL: 'https://{{ tpl .Values.global.registryHostname $ }}'
     APPLICATION_MNEMONIC: '{{ tpl .Values.global.authClientId $ }}'
     # Allow profile/document images from object-store (Garage) pre-signed URLs in the browser CSP.
-    CSP_SRC_IMG: 'self blob: data: {{ ternary "https" "http" .Values.global.s3Secure }}://{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    CSP_SRC_IMG: 'self blob: data: {{ ternary "https" "http" .Values.global.s3Secure }}://{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     # Server-side calls from the Next.js Staff Portal UI pod to the Staff
     # Portal API stay inside the cluster — sibling K8s Service is named
     # "<release>-staff-portal-api" on port 80. Browser-side calls from the
@@ -2321,7 +2322,7 @@ celeryWorker:
     # Register export
     REGISTRY_CELERY_WORKERS_REGISTER_EXPORT_WORKER_ENABLED: true
 
-    REGISTRY_CELERY_WORKERS_S3_ENDPOINT: '{{ .Values.global.s3ServiceName }}:{{ .Values.global.s3Port }}'
+    REGISTRY_CELERY_WORKERS_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_CELERY_WORKERS_S3_SECURE: '{{ .Values.global.s3Secure }}'
     REGISTRY_CELERY_WORKERS_S3_BUCKET_NAME: '{{ tpl .Values.global.defaultBucketName $ }}'
     REGISTRY_CELERY_WORKERS_TEMPLATE_BUCKET_NAME: '{{ tpl .Values.global.templateBucketName $ }}'
