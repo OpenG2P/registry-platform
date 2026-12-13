@@ -40,7 +40,7 @@ ARG OPENG2P_DATA_REPO=https://github.com/openg2p/openg2p-data.git
 # pinned-refs list in .github/workflows/build-publish.yml, which resolves the
 # ref to a SHA and stamps it as an org.openg2p.pin label — so changing this
 # line alone has no effect on published images. Change the workflow pin too.
-ARG OPENG2P_DATA_BRANCH=develop
+ARG OPENG2P_DATA_BRANCH=1.0.0
 
 ENV GIT_COMMIT=${GIT_COMMIT} \
     BUILD_TIME=${BUILD_TIME} \
