@@ -2617,6 +2617,10 @@ idgenerator:
   postgres-init:
     enabled: true
     nameOverride: idgen-pg-init
+    # ID Generator 1.1.2 bundles a Postgres Init chart whose image tag is the
+    # moving `develop`; pin the released image.
+    image:
+      tag: "1.2.0"
   idGenerator:
     enabled: true
     appConfig:
