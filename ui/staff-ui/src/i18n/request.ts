@@ -3,6 +3,7 @@ import { routing } from './routing';
 import { clientSafeConfig } from '@/app/api/_lib/client-safe-config';
 import { getOrigin } from '@/app/api/_lib/get-origin';
 import { getLanguageMessages } from '@/features/configuration/registry/utils/language.helpers';
+import { onIntlError } from './intl-errors';
 
 export default getRequestConfig(async ({ requestLocale }) => {
     let locale = await requestLocale;
@@ -25,5 +26,6 @@ export default getRequestConfig(async ({ requestLocale }) => {
     return {
         locale,
         messages,
+        onError: onIntlError,
     };
 });

@@ -29,6 +29,32 @@ const errorCodeMap: Record<string, number> = {
 	"G2P-REQ-500": 500, // Internal Server Error
 };
 
+// A kept-alive connection the API has already closed fails with one of these, with no response.
+const DROPPED_CONNECTION_CODES = new Set(["UND_ERR_SOCKET", "UND_ERR_CLOSED", "ECONNRESET", "EPIPE"]);
+
+function errorCode(error: unknown): string | undefined {
+	return (error as { cause?: { code?: string } } | undefined)?.cause?.code;
+}
+
+/** A call that only reads: a GET, or an endpoint named get_… or search_… (all of them read). */
+function isReadCall(method: string, endpoint: string): boolean {
+	if (method === "GET") return true;
+	const name = endpoint.split("?")[0].split("/").filter(Boolean).pop() ?? "";
+	return /^(get|search)_/.test(name);
+}
+
+/** fetch, sent once more when a read finds its connection dropped (sending a read twice is harmless). */
+async function fetchBackend(url: string, init: RequestInit, read: boolean, endpoint: string): Promise<Response> {
+	try {
+		return await fetch(url, init);
+	} catch (error) {
+		const code = errorCode(error);
+		if (!read || !code || !DROPPED_CONNECTION_CODES.has(code)) throw error;
+		console.warn(`Backend call ${endpoint}: connection dropped (${code}), sending it once more`);
+		return fetch(url, init);
+	}
+}
+
 
 export async function proxyToBackend({
 	req,
@@ -84,7 +110,7 @@ export async function proxyToBackend({
 			if (!hasRequestBody) {
 				delete headers["Content-Type"];
 			}
-			const response = await fetch(`${backendUrl}${req.nextUrl.search}`, {
+			const response = await fetchBackend(`${backendUrl}${req.nextUrl.search}`, {
 				method: req.method,
 				headers,
 				body: hasRequestBody
@@ -93,7 +119,7 @@ export async function proxyToBackend({
 						: JSON.stringify(body)
 					: undefined,
 				...caching,
-			});
+			}, isReadCall(req.method, targetEndpoint), targetEndpoint);
 
 			const responseBody = await response.json().catch(() => ({
 				statusText: response.statusText,
@@ -145,7 +171,7 @@ export async function proxyToBackend({
 			fetchOptions.body = JSON.stringify(backendRequest);
 		}
 
-		const response = await fetch(backendUrl, fetchOptions);
+		const response = await fetchBackend(backendUrl, fetchOptions, isReadCall("POST", targetEndpoint), targetEndpoint);
 
 		if (!response.ok) {
 			return NextResponse.json(
@@ -193,6 +219,10 @@ export async function proxyToBackend({
 		return successResponse;
 
 	} catch (e) {
+		// Say why, so a 500 here can be traced (no request or response content is logged).
+		const code = errorCode(e);
+		const message = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : "unknown error";
+		console.error(`Backend call ${targetEndpoint} failed with 500: ${message}${code ? ` (${code})` : ""}`);
 		return NextResponse.json(
 			{ statusText: e instanceof Error ? e.message : 'Internal Server Error', code: 500 },
 			{ status: 500 },

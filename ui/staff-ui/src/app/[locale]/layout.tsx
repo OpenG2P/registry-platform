@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "@/commons/globals.css";
 import 'react-toastify/dist/ReactToastify.css';
 import { GlobalContextProvider } from "@/context/GlobalContext";
-import { NextIntlClientProvider } from 'next-intl';
-import { getMessages, getTranslations } from 'next-intl/server';
+import { getLocale, getMessages, getTimeZone, getTranslations } from 'next-intl/server';
+import IntlProvider from '@/i18n/IntlProvider';
 import { Header } from "@/components/layout";
 import { RuntimeConfigProvider } from "@/context/RuntimeConfigContext";
 import { RegisterProvider } from "@/context/RegisterContext";
@@ -60,6 +60,8 @@ export default async function RootLayout({
 
     const { locale } = await params;
     const messages = await getMessages();
+    // What NextIntlClientProvider would read from the request config, for IntlProvider.
+    const [intlLocale, timeZone] = await Promise.all([getLocale(), getTimeZone()]);
 
     await clientSafeConfig.fetchRegistryConfig(origin);
     const config = await clientSafeConfig.getAll();
@@ -90,7 +92,7 @@ export default async function RootLayout({
                 />
             </head>
             <body className={`${roboto.className} antialiased`}>
-                <NextIntlClientProvider messages={messages}>
+                <IntlProvider locale={intlLocale} messages={messages} timeZone={timeZone}>
                     <GlobalContextProvider>
                         <RuntimeConfigProvider initialConfig={config}>
                             <Header />
@@ -102,7 +104,7 @@ export default async function RootLayout({
                             </div>
                         </RuntimeConfigProvider>
                     </GlobalContextProvider>
-                </NextIntlClientProvider>
+                </IntlProvider>
             </body>
         </html>
     );

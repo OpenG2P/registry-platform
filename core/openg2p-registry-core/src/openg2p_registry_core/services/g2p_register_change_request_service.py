@@ -469,6 +469,14 @@ class G2PRegisterChangeRequestService(BaseService):
                 message=G2PRegistryErrorCodes.REGISTER_DATA_NOT_FOUND.value[0],
             )
 
+        # Where the platform generates the register's IDs, a change request never sets the ID.
+        # The ID worker sets it shortly after the record is approved; a change request raised
+        # before then holds the record's TEMP- placeholder, which would replace the real ID.
+        keep_fields = (
+            {"functional_record_id"}
+            if await self._check_functional_record_id_generation_required(register_definition)
+            else set()
+        )
         changed = False
         for change_payload in payload.change_payload or []:
             action = change_payload.get("edit_action", ChangeActionEnum.UPDATE.value)
@@ -478,7 +486,9 @@ class G2PRegisterChangeRequestService(BaseService):
             schema_instance = schema_class(
                 **domain_fields_from_change_payload(change_payload)
             )
-            self._update_existing_record(existing, schema_instance.dict(), change_payload, register_class)
+            self._update_existing_record(
+                existing, schema_instance.dict(), change_payload, register_class, keep_fields=keep_fields
+            )
             self._set_if_column(existing, "last_approved_at", change_request.approved_at)
             self._set_if_column(existing, "last_approved_by", change_request.approved_by or "system")
             changed = True
@@ -1406,9 +1416,12 @@ class G2PRegisterChangeRequestService(BaseService):
                 record_data[key] = value
         return self._convert_date_strings_to_objects(record_data, model_class)
 
-    def _update_existing_record(self, existing, schema_data: dict, change_payload: dict, model_class) -> None:
+    def _update_existing_record(
+        self, existing, schema_data: dict, change_payload: dict, model_class, keep_fields=frozenset()
+    ) -> None:
+        """Apply a change payload to a record. keep_fields: fields left as they are."""
         mapper = inspect(model_class)
-        skipped = {"internal_record_id", "edit_action"}
+        skipped = {"internal_record_id", "edit_action", *keep_fields}
         # Walk the CR payload so explicit nulls (for example delink) are applied
         # even when schema.dict() omits None values.
         for key, value in change_payload.items():

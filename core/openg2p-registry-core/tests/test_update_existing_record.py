@@ -44,6 +44,7 @@ def _load_service():
                 "link_internal_record_id": SimpleNamespace(type=object()),
                 "first_name": SimpleNamespace(type=object()),
                 "internal_record_id": SimpleNamespace(type=object()),
+                "functional_record_id": SimpleNamespace(type=object()),
             }
         ),
         "SQLDate": SQLDate,
@@ -61,6 +62,7 @@ def _existing(**fields):
         "internal_record_id": "ind-1",
         "link_internal_record_id": "hh-1",
         "first_name": "Ada",
+        "functional_record_id": "CL-9341250175",
     }
     defaults.update(fields)
     return SimpleNamespace(**defaults)
@@ -127,3 +129,44 @@ def test_new_link_replaces_existing_parent():
         object,
     )
     assert existing.link_internal_record_id == "hh-2"
+
+
+# G2P-6043: a change request raised before the ID worker ran holds the TEMP- placeholder.
+
+
+def _payload_with_temp_id(**fields):
+    payload = {
+        "edit_action": "UPDATE",
+        "internal_record_id": "ind-1",
+        "functional_record_id": "TEMP-1a2b3c",
+        "first_name": "Ada Lovelace",
+    }
+    payload.update(fields)
+    return payload
+
+
+def test_generated_id_is_kept_when_payload_holds_placeholder():
+    existing = _existing()
+    payload = _payload_with_temp_id()
+    _Service()._update_existing_record(
+        existing, dict(payload), payload, object, keep_fields={"functional_record_id"}
+    )
+    assert existing.functional_record_id == "CL-9341250175"
+    assert existing.first_name == "Ada Lovelace"
+
+
+def test_typed_id_still_changes_without_keep_fields():
+    existing = _existing(functional_record_id="CL-ET0406-001")
+    payload = _payload_with_temp_id(functional_record_id="CL-ET0406-002")
+    _Service()._update_existing_record(existing, dict(payload), payload, object)
+    assert existing.functional_record_id == "CL-ET0406-002"
+
+
+def test_keep_fields_leaves_explicit_null_link_handling_alone():
+    existing = _existing()
+    payload = _payload_with_temp_id(link_internal_record_id=None)
+    _Service()._update_existing_record(
+        existing, {"first_name": "Ada Lovelace"}, payload, object, keep_fields={"functional_record_id"}
+    )
+    assert existing.link_internal_record_id is None
+    assert existing.functional_record_id == "CL-9341250175"
