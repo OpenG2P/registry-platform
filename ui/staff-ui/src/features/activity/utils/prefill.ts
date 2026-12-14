@@ -21,3 +21,20 @@ export function prefillPayload(type: ActivityType, payload: Record<string, JsonV
         }),
     );
 }
+
+/**
+ * The part of a form entry another activity type can take, when the type is
+ * changed: the fields in its schema, and the fixed ones. The form shows only
+ * the type's own fields, so any other would be sent unseen, and a schema with
+ * `additionalProperties: false` refuses it (e.g. a crop plan's planned seed in
+ * a Sown entry).
+ */
+export function keepTypeFields(
+    type: ActivityType | undefined,
+    row: Record<string, JsonValue>,
+    fixed: Record<string, JsonValue> = {},
+): Record<string, JsonValue> {
+    const properties = type?.payload_schema?.properties;
+    if (!properties) return { ...row };
+    return Object.fromEntries(Object.entries(row).filter(([field]) => properties[field] !== undefined || field in fixed));
+}

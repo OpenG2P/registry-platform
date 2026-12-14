@@ -7,7 +7,7 @@ import { errorMessage, useActivityApi } from "../hooks/useActivityApi";
 import { useRegisterHints } from "../hooks/useActivityRegisters";
 import { useLatestActivity } from "../hooks/useLatestActivity";
 import { formatEc } from "../utils/ethiopianCalendar";
-import { prefillPayload } from "../utils/prefill";
+import { keepTypeFields, prefillPayload } from "../utils/prefill";
 import { missingRequiredFields, readableActivityError } from "../utils/requiredFields";
 import EthiopianDateInput from "./EthiopianDateInput";
 import SchemaForm from "./SchemaForm";
@@ -74,6 +74,13 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
         setRows([{ ...fixed }]);
         setFilledFrom(null);
     };
+    // A new type keeps only the entered values it has fields for.
+    const changeType = (next: string) => {
+        const nextType = types.find((t) => t.activity_type === next);
+        setRows(rows.map((row) => keepTypeFields(nextType, row, fixed)));
+        setActivityType(next);
+    };
+    const filledFromName = types.find((t) => t.activity_type === filledFrom?.activity_type)?.display_name ?? filledFrom?.activity_type;
 
     const submit = async () => {
         if (!occurredOn || missingText) return;
@@ -130,7 +137,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
                 <label className="flex flex-col gap-1 text-sm font-medium">
                     Activity
                     <select className="border border-secondary-second rounded-md px-3 py-2 bg-neutral-second text-sm min-w-60"
-                        value={activityType} onChange={(e) => setActivityType(e.target.value)}>
+                        value={activityType} onChange={(e) => changeType(e.target.value)}>
                         {types.map((t) => <option key={t.activity_type} value={t.activity_type}>{t.display_name}</option>)}
                     </select>
                 </label>
@@ -150,7 +157,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
 
             {filledFrom && rows.length === 1 && (
                 <p className="flex flex-wrap items-center gap-2 text-xs rounded-md bg-secondary-first px-3 py-2">
-                    Filled from the last {type?.display_name ?? filledFrom.activity_type} on {formatEc(filledFrom.occurred_at) || filledFrom.occurred_on_ec}
+                    Filled from the last {filledFromName} on {formatEc(filledFrom.occurred_at) || filledFrom.occurred_on_ec}
                     <span className="opacity-60">({filledFrom.occurred_at.slice(0, 10)})</span>
                     <button type="button" className="underline" onClick={clearPrefill}>Clear</button>
                 </p>
