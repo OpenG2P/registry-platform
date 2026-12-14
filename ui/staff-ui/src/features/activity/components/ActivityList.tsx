@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { errorMessage, useActivityApi } from "../hooks/useActivityApi";
 import { useRegisterHints } from "../hooks/useActivityRegisters";
-import type { Activity, ActivityType, PageInfo } from "../types";
+import type { Activity, ActivityType, JsonValue, PageInfo } from "../types";
 import { formatEc } from "../utils/ethiopianCalendar";
 import { displayValue, formatDateTime } from "../utils/labels";
 import { activityLocationFallback, locationTooltip, lowestLocation } from "../utils/geo";
@@ -21,17 +21,26 @@ interface Props {
     /** Show superseded and voided activities too (timeline view). */
     timeline?: boolean;
     refreshKey?: number;
+    /** Values every row shares (a context's own fields): a row's details leave out a field with that value. */
+    sameForAll?: Record<string, JsonValue>;
 }
 
 const PAGE_SIZE = 20;
 
 /** Activities as a filterable, paged list; a row opens the detail panel. */
-export default function ActivityList({ registerMnemonic, types, byType, contextId, subjectId, timeline, refreshKey }: Props) {
+export default function ActivityList({ registerMnemonic, types, byType, contextId, subjectId, timeline, refreshKey, sameForAll }: Props) {
     const api = useActivityApi();
     const { hints } = useRegisterHints(registerMnemonic);
-    // The register's summary fields; otherwise the first few plain payload fields.
-    const summaryFields = (a: Activity) => hints.summary_fields
-        ?? Object.keys(a.payload ?? {}).filter((f) => typeof a.payload[f] !== "object").slice(0, 4);
+    const isShared = (field: string, value: JsonValue | undefined) => {
+        const shared = sameForAll?.[field];
+        return shared !== undefined && shared !== null && typeof shared !== "object" && value !== undefined
+            && value !== null && typeof value !== "object" && String(value) === String(shared);
+    };
+    // The register's summary fields; otherwise the first few plain payload fields. Either way, not the
+    // fields every row shares (on a crop season's timeline: its farmer, plot and crop).
+    const summaryFields = (a: Activity) => (hints.summary_fields
+        ?? Object.keys(a.payload ?? {}).filter((f) => typeof a.payload[f] !== "object").slice(0, 4))
+        .filter((f) => !isShared(f, a.payload?.[f]));
     const [rows, setRows] = useState<Activity[]>([]);
     const [page, setPage] = useState(1);
     const [info, setInfo] = useState<PageInfo | null>(null);
@@ -146,9 +155,11 @@ export default function ActivityList({ registerMnemonic, types, byType, contextI
                                         {lowestLocation(a.geo_dimensions, activityLocationFallback(type, a.payload, a.display))}
                                     </td>
                                     <td className="px-4 py-3">
-                                        {summaryFields(a).filter((f) => a.payload?.[f] !== undefined).map((f) => (
-                                            <span key={f} className="mr-3 whitespace-nowrap">{displayValue(type, f, a.payload[f], a.display)}</span>
-                                        ))}
+                                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                                            {summaryFields(a).filter((f) => a.payload?.[f] !== undefined).map((f) => (
+                                                <span key={f} className="whitespace-nowrap">{displayValue(type, f, a.payload[f], a.display)}</span>
+                                            ))}
+                                        </div>
                                     </td>
                                     <td className="px-4 py-3 whitespace-nowrap">
                                         <div>{a.recorded_by}</div>

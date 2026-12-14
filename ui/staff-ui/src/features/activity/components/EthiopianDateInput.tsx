@@ -38,7 +38,7 @@ export default function EthiopianDateInput({ id, value, onChange, disabled }: Pr
 
     return (
         <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 {calendar === "EC" ? (
                     <>
                         <select
@@ -90,7 +90,7 @@ export default function EthiopianDateInput({ id, value, onChange, disabled }: Pr
                 )}
                 <button
                     type="button"
-                    className="text-xs underline text-primary-first"
+                    className="text-xs underline text-primary-first whitespace-nowrap"
                     onClick={() => setCalendar(calendar === "EC" ? "GC" : "EC")}
                 >
                     {calendar === "EC" ? "Use Gregorian" : "Use Ethiopian"}

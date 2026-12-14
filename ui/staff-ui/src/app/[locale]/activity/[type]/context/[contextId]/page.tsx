@@ -60,6 +60,16 @@ export default function ActivityContextPage() {
         Object.entries(context?.attributes ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ''),
     );
 
+    // A field's name and a code's label as the activity forms give them (e.g. "Expected yield (qt/ha)", "Quinoa").
+    // A title is used only when every form with the field gives the same one ("area_ha" is "Planned area" in one
+    // form and "Area sown" in another, so it stays "Area ha").
+    const fieldTitle = (field: string) => {
+        const titles = [...new Set(types.map((t) => t.payload_schema?.properties?.[field]?.title).filter((title): title is string => !!title))];
+        return titles.length === 1 && titles[0] ? titles[0] : humanize(field);
+    };
+    const codeLabel = (field: string, value: JsonValue) =>
+        types.map((t) => t.reference_options?.[field]?.find((o) => o.code === value)?.label).find((label) => !!label) ?? String(value);
+
     return (
         <div className="min-h-screen bg-secondary-first pb-10">
             <div className="px-7.5 pt-5 flex flex-col gap-2">
@@ -73,13 +83,13 @@ export default function ActivityContextPage() {
             <div className="mx-7.5 mt-4 grid grid-cols-1 xl:grid-cols-3 gap-4">
                 <section className="rounded-[10px] bg-neutral-second p-5 flex flex-col gap-3 xl:col-span-1">
                     <div className="flex items-start justify-between gap-3">
-                        <div>
-                            <h1 className="text-lg font-semibold">{context?.context_key ?? '…'}</h1>
+                        <div className="min-w-0">
+                            <h1 className="text-lg font-semibold wrap-anywhere">{context?.context_key ?? '…'}</h1>
                             <p className="text-sm opacity-70">{humanize(context?.context_type)} · {context?.status === 'CLOSED' ? 'Closed' : 'Open'}</p>
                         </div>
                         <Can action={ACTIVITY_ACTIONS.correct}>
                             {context && (
-                                <button type="button" className="text-sm underline" onClick={() => setStatusDialog(context.status === 'CLOSED' ? 'reopen' : 'close')}>
+                                <button type="button" className="text-sm underline shrink-0" onClick={() => setStatusDialog(context.status === 'CLOSED' ? 'reopen' : 'close')}>
                                     {context.status === 'CLOSED' ? 'Reopen' : 'Close'}
                                 </button>
                             )}
@@ -102,15 +112,15 @@ export default function ActivityContextPage() {
                         {location && (
                             <>
                                 <dt className="opacity-70">Location</dt>
-                                <dd title={locationTooltip(geo)}>{location}</dd>
+                                <dd className="min-w-0 wrap-anywhere" title={locationTooltip(geo)}>{location}</dd>
                             </>
                         )}
                         {Object.entries(projection ?? context?.attributes ?? {})
                             .filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== undefined && v !== '')
                             .map(([k, v]) => (
                                 <div key={k} className="contents">
-                                    <dt className="opacity-70">{humanize(k)}</dt>
-                                    <dd>{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : k.endsWith('_date') || k.endsWith('_at') ? formatDate(String(v)) : String(v)}</dd>
+                                    <dt className="opacity-70">{fieldTitle(k)}</dt>
+                                    <dd className="min-w-0 wrap-anywhere">{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : k.endsWith('_date') || k.endsWith('_at') ? formatDate(String(v)) : codeLabel(k, v)}</dd>
                                 </div>
                             ))}
                     </dl>
@@ -137,7 +147,7 @@ export default function ActivityContextPage() {
                         />
                     )}
                     {mnemonic && (
-                        <ActivityList registerMnemonic={mnemonic} types={types} byType={byType} contextId={contextId} timeline refreshKey={refreshKey} />
+                        <ActivityList registerMnemonic={mnemonic} types={types} byType={byType} contextId={contextId} timeline refreshKey={refreshKey} sameForAll={fixed} />
                     )}
                 </section>
             </div>
