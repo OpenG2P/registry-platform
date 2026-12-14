@@ -12,6 +12,8 @@ export interface KeyValueProps {
     valueClassName?: string;
     variant?: KeyValueVariant;
     className?: string;
+    /** Split variant: wrap a long value onto more lines instead of cutting it off. */
+    wrap?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export function KeyValue({
     valueClassName,
     variant = 'split',
     className = '',
+    wrap = false,
 }: KeyValueProps) {
     const root = className.trim();
 
@@ -64,7 +67,7 @@ export function KeyValue({
             >
                 {label}:{' '}
             </span>
-            <span className="w-1/2 min-w-0 truncate text-[14px] font-medium">
+            <span className={`w-1/2 min-w-0 text-[14px] font-medium ${wrap && !href ? 'wrap-anywhere' : 'truncate'}`}>
                 {href ? (
                     <Link
                         href={href}
@@ -82,7 +85,7 @@ export function KeyValue({
                     </Link>
                 ) : (
                     <span
-                        className={`truncate ${valueClassName ?? 'text-neutral-first'}`}
+                        className={`${wrap ? '' : 'truncate '}${valueClassName ?? 'text-neutral-first'}`}
                         title={value}
                     >
                         {value}

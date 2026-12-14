@@ -19,6 +19,22 @@ export interface RecordSubject {
     label?: string;
 }
 
+/**
+ * Whether a record whose profile the form was opened from is this type's subject: one of the
+ * type's LOCAL_RECORD reference rules marks its register as the subject (an animal for animal
+ * events). Otherwise the record is only referred to (a cluster or a veterinarian), and binding it
+ * as the subject would file the activity under it instead of its real subject (G2P-6054).
+ * A link that names no register is bound, as before.
+ */
+export function subjectApplies(type: ActivityType | undefined, subject: RecordSubject | undefined): boolean {
+    if (!subject?.internalRecordId) return false;
+    if (!subject.registerMnemonic) return true;
+    return Object.values(type?.reference_rules ?? {}).some((rule) =>
+        String(rule?.kind ?? "").toUpperCase() === "LOCAL_RECORD"
+        && rule.register === subject.registerMnemonic
+        && String(rule.subject) === "true");
+}
+
 interface Props {
     registerMnemonic: string;
     types: ActivityType[];
@@ -45,6 +61,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
     const [results, setResults] = useState<AppendResult[] | null>(null);
     const [busy, setBusy] = useState(false);
     const type = types.find((t) => t.activity_type === activityType);
+    const boundSubject = subjectApplies(type, subject) ? subject : undefined;
     // The required fields still empty, per entry: Save stays disabled until each is filled.
     const missingText = rows
         .map((row, index) => {
@@ -61,7 +78,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
         activityType,
         contextId,
         subjectId: typedSubjectId,
-        subjectInternalRecordId: subject?.internalRecordId,
+        subjectInternalRecordId: boundSubject?.internalRecordId,
     });
     const [appliedId, setAppliedId] = useState<string | null>(null);
     const [filledFrom, setFilledFrom] = useState<Activity | null>(null);
@@ -92,8 +109,8 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
                 activity_type: activityType,
                 occurred_at: `${occurredOn}T00:00:00Z`,
                 context_id: contextId,
-                subject_internal_record_id: subject?.internalRecordId,
-                subject_register_mnemonic: subject?.internalRecordId ? subject.registerMnemonic : undefined,
+                subject_internal_record_id: boundSubject?.internalRecordId,
+                subject_register_mnemonic: boundSubject?.internalRecordId ? boundSubject.registerMnemonic : undefined,
                 payload,
                 idempotency_key: `ui:${crypto.randomUUID()}`,
             }));
@@ -127,12 +144,18 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
 
     return (
         <div className="flex flex-col gap-5">
-            {subject?.internalRecordId && (
+            {boundSubject ? (
                 <p className="rounded-md bg-primary-first/20 px-3 py-2 text-sm">
-                    Recording for <span className="font-medium">{subject.label || subject.internalRecordId}</span>
-                    {subject.registerMnemonic ? <span className="opacity-70"> ({subject.registerMnemonic})</span> : null}
+                    Recording for <span className="font-medium">{boundSubject.label || boundSubject.internalRecordId}</span>
+                    {boundSubject.registerMnemonic ? <span className="opacity-70"> ({boundSubject.registerMnemonic})</span> : null}
                 </p>
-            )}
+            ) : subject?.internalRecordId ? (
+                <p className="rounded-md bg-neutral-second px-3 py-2 text-sm opacity-80">
+                    Opened from <span className="font-medium">{subject.label || subject.internalRecordId}</span>
+                    {subject.registerMnemonic ? ` (${subject.registerMnemonic})` : ""}. This activity is not about
+                    that record, so it is recorded without linking it.
+                </p>
+            ) : null}
             <div className="flex flex-wrap items-end gap-6">
                 <label className="flex flex-col gap-1 text-sm font-medium">
                     Activity

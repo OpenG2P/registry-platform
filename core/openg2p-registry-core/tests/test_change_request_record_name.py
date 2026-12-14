@@ -1,4 +1,4 @@
-"""Change requests on supporting (child) sections inherit the subject register's record_name.
+"""Change requests are listed under the record's current record_name (child sections and the register's own).
 
 Loads only the method under test from the service source (like
 test_change_request_search_sort.py) so the test does not need the full runtime.
@@ -77,10 +77,21 @@ def test_child_section_without_subject_keeps_section_name():
     assert _run(svc._resolve_change_request_record_name("s", FARMER, CROP, "rec-1", "Crop 1234")) == "Crop 1234"
 
 
-def test_same_register_keeps_payload_name_without_lookup():
-    svc = _Stub(subject=SimpleNamespace(record_name="Lance Hoffman"))
+def test_same_register_uses_the_current_name_not_the_proposed_one():
+    # G2P-6051: a pending rename must not show the new name before approval.
+    svc = _Stub(subject=SimpleNamespace(record_name="Gauthami"))
+    assert _run(svc._resolve_change_request_record_name("s", FARMER, FARMER, "rec-1", "GAUTAMI")) == "Gauthami"
+    assert svc.lookups == [(f"class:{FARMER}", "rec-1")]
+
+
+def test_same_register_without_a_live_record_keeps_the_payload_name():
+    svc = _Stub(subject=None)
     assert _run(svc._resolve_change_request_record_name("s", FARMER, FARMER, "rec-1", "Lance H.")) == "Lance H."
-    assert svc.lookups == []
+
+
+def test_same_register_live_record_without_a_name_keeps_the_payload_name():
+    svc = _Stub(subject=SimpleNamespace(record_name=None))
+    assert _run(svc._resolve_change_request_record_name("s", FARMER, FARMER, "rec-1", "Lance H.")) == "Lance H."
 
 
 def test_same_register_falls_back_to_live_record_name():

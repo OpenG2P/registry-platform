@@ -2490,20 +2490,15 @@ class G2PRegisterChangeRequestService(BaseService):
         internal_record_id: str | None,
         section_record_name: str | None,
     ) -> str | None:
-        """Pick the record_name a change request is listed under.
+        """Pick the record_name a change request is listed under: the record's current name.
 
-        A request on a supporting (child) section inherits the subject
-        register's record_name (e.g. the farmer), because a name derived from
-        the child row is unstable and often empty (DELETE-only payloads carry
-        no naming fields). Same-register sections keep the payload-derived
-        name and only fall back to the live record's name when the payload
-        cannot produce one.
+        A pending request must not show its proposed values as the record's name (G2P-6051:
+        renaming a cluster showed the new name in the change request and approval lists before
+        approval). So the live record's record_name is used, for requests on the register's own
+        sections and on supporting (child) sections alike; a name derived from a child row is
+        unstable and often empty anyway (DELETE-only payloads carry no naming fields). The name
+        built from the payload is used only when there is no live record or it has no name.
         """
-        is_child_section = bool(
-            register_id and section_register_id and section_register_id != register_id
-        )
-        if section_record_name and not is_child_section:
-            return section_record_name
         if not session or not register_id or not internal_record_id:
             return section_record_name
         try:

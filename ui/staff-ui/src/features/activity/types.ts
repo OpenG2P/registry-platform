@@ -45,6 +45,10 @@ export type GeoDimensions = Record<string, GeoUnit>;
 export interface ReferenceRule {
     kind: string;
     mode?: string;
+    /** LOCAL_RECORD: the register the value names a record of. */
+    register?: string;
+    /** LOCAL_RECORD: the named record is the activity's subject. */
+    subject?: boolean;
     temporary_prefix?: string;
     attribute?: string;
     level?: string;

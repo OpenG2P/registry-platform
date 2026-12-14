@@ -51,14 +51,17 @@ export default function ChangeRequestHeader({ details, documents = [] }: Props) 
                     <KeyValue
                         label={t('register')}
                         value={displayValue(details.register_mnemonic)}
+                        wrap
                     />
                     <KeyValue
                         label={t.has('tab') ? t('tab') : 'Tab'}
                         value={displayValue(details.tab_label)}
+                        wrap
                     />
                     <KeyValue
                         label={t('section')}
                         value={displayValue(details.section_mnemonic)}
+                        wrap
                     />
                 </div>
 
