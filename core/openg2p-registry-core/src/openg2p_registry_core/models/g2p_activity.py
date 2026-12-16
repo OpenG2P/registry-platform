@@ -163,6 +163,11 @@ class G2PActivityType(BaseORMModel):
     requires_prior_types: Mapped[list] = mapped_column(JSONB, nullable=True)
     # "BLOCK" rejects an out-of-order activity, "WARN" records a rule warning.
     sequence_enforcement: Mapped[str] = mapped_column(String, nullable=False, default="WARN")
+    # The prior types must also be verified, not only recorded (e.g. HARVESTED
+    # needs a verified SOWN); a prior awaiting verification counts as missing.
+    requires_verified_prior: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # When this type falls due: {"after_type": "SOWN", "min_days": 90, "max_days": 150}.
     due_rule: Mapped[dict] = mapped_column(JSONB, nullable=True)
     max_backdate_days: Mapped[int] = mapped_column(Integer, nullable=True)
@@ -205,6 +210,20 @@ class G2PActivityContext(BaseORMModel):
     # crop was changed: the new one names the old, which is closed and points back.
     replaces_context_id: Mapped[str] = mapped_column(String, nullable=True, index=True)
     replaced_by_context_id: Mapped[str] = mapped_column(String, nullable=True)
+
+
+class G2PActivityContextStatusChange(BaseORMModel):
+    """Each time a context was closed or reopened: the status it moved to, who, when and why."""
+
+    __tablename__ = "g2p_activity_context_status_changes"
+
+    change_id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    register_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    context_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    status: Mapped[ActivityContextStatusEnum] = mapped_column(String, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=True)
+    changed_by: Mapped[str] = mapped_column(String, nullable=True)
+    changed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
 
 
 class G2PActivityPeriodLock(BaseORMModel):

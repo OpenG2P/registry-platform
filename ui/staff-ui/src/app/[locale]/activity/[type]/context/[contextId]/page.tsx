@@ -13,8 +13,8 @@ import { useActivityTypes } from '@/features/activity/hooks/useActivityTypes';
 import ActivityList from '@/features/activity/components/ActivityList';
 import RecordActivity from '@/features/activity/components/RecordActivity';
 import ReasonDialog from '@/features/activity/components/ReasonDialog';
-import type { ActivityContext, JsonValue } from '@/features/activity/types';
-import { formatDate, humanize } from '@/features/activity/utils/labels';
+import type { Activity, ActivityContext, ContextStatusChange, JsonValue } from '@/features/activity/types';
+import { formatDate, formatDateTime, humanize } from '@/features/activity/utils/labels';
 import { asGeoDimensions, formatLocation, locationTooltip } from '@/features/activity/utils/geo';
 
 const HIDDEN = new Set([
@@ -35,6 +35,8 @@ export default function ActivityContextPage() {
     const [refreshKey, setRefreshKey] = useState(0);
     const [recording, setRecording] = useState(false);
     const [statusDialog, setStatusDialog] = useState<'close' | 'reopen' | null>(null);
+    const [statusHistory, setStatusHistory] = useState<ContextStatusChange[]>([]);
+    const [current, setCurrent] = useState<Activity[]>([]);
 
     const hasProjection = register?.has_projection ?? false;
 
@@ -49,12 +51,28 @@ export default function ActivityContextPage() {
                 .then(({ data }) => { if (!cancelled) setProjection(data); })
                 .catch(() => { if (!cancelled) setProjection(null); });
         }
+        api<ContextStatusChange[]>('get_context_status_history', { register_mnemonic: mnemonic, context_id: contextId })
+            .then(({ data }) => { if (!cancelled) setStatusHistory(data ?? []); })
+            .catch(() => { if (!cancelled) setStatusHistory([]); });
+        // The context's active activities: a once-only type already here cannot be recorded again.
+        api<Activity[]>('search_activities', { register_mnemonic: mnemonic, context_id: contextId }, { current_page: 1, page_size: 200 })
+            .then(({ data }) => { if (!cancelled) setCurrent(data ?? []); })
+            .catch(() => { if (!cancelled) setCurrent([]); });
         return () => { cancelled = true; };
     }, [api, mnemonic, hasProjection, contextId, refreshKey]);
 
     const geo = asGeoDimensions(projection?.geo_dimensions);
     const locationCode = projection?.geo_lowest_level_value_id;
     const location = geo || locationCode ? formatLocation(geo, locationCode ? String(locationCode) : undefined) : null;
+
+    // Once-only types already recorded here (correct that activity instead), or rejected (correct or void it first).
+    const unavailable: Record<string, string> = {};
+    for (const t of types) {
+        if (t.is_repeatable) continue;
+        const here = current.filter((a) => a.activity_type === t.activity_type);
+        if (here.some((a) => a.verification_status !== 'REJECTED')) unavailable[t.activity_type] = 'already recorded';
+        else if (here.length) unavailable[t.activity_type] = 'rejected: correct or void it first';
+    }
 
     const fixed = Object.fromEntries(
         Object.entries(context?.attributes ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ''),
@@ -96,7 +114,21 @@ export default function ActivityContextPage() {
                         </Can>
                     </div>
                     {context?.status === 'CLOSED' && (
-                        <p className="text-sm rounded-md bg-secondary-first p-2">Closed {formatDate(context.closed_at)} by {context.closed_by}: {context.close_reason}</p>
+                        <p className="text-sm rounded-md bg-secondary-first p-2">Closed {formatDateTime(context.closed_at)} by {context.closed_by}: {context.close_reason}</p>
+                    )}
+                    {statusHistory.length > 0 && (
+                        <div className="text-sm flex flex-col gap-1">
+                            <h2 className="font-medium">Status history</h2>
+                            <ol className="flex flex-col gap-1">
+                                {statusHistory.map((change, index) => (
+                                    <li key={`${change.changed_at}-${index}`} className="opacity-80">
+                                        {change.status === 'CLOSED' ? 'Closed' : 'Reopened'} {formatDateTime(change.changed_at)}
+                                        {change.changed_by ? ` by ${change.changed_by}` : ''}
+                                        {change.reason ? `: ${change.reason}` : ''}
+                                    </li>
+                                ))}
+                            </ol>
+                        </div>
                     )}
                     {(context?.replaces_context_id || context?.replaced_by_context_id) && (
                         <p className="text-sm rounded-md bg-secondary-first p-2 flex flex-col gap-1">
@@ -143,6 +175,7 @@ export default function ActivityContextPage() {
                             types={types}
                             fixed={fixed}
                             contextId={contextId}
+                            unavailable={unavailable}
                             onRecorded={() => { setRecording(false); setRefreshKey((k) => k + 1); }}
                         />
                     )}

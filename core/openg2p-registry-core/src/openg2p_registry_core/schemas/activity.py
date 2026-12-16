@@ -154,6 +154,11 @@ class ContextStatusChangePayload(BaseModel):
     reason: Optional[str] = None
 
 
+class ContextStatusHistoryPayload(BaseModel):
+    register_mnemonic: str
+    context_id: str
+
+
 class WorkListPayload(BaseModel):
     register_mnemonic: str
     activity_type: Optional[str] = None
@@ -278,6 +283,7 @@ class ActivityTypeData(BaseModel):
     uniqueness_fields: Optional[list] = None
     requires_prior_types: Optional[list] = None
     sequence_enforcement: str = "WARN"
+    requires_verified_prior: bool = False
     due_rule: Optional[dict] = None
     max_backdate_days: Optional[int] = None
     allow_future_dated: bool = False
@@ -356,6 +362,15 @@ class ActivityContextData(BaseModel):
     close_reason: Optional[str] = None
     replaces_context_id: Optional[str] = None
     replaced_by_context_id: Optional[str] = None
+
+
+class ContextStatusChangeData(BaseModel):
+    """One close or reopen of a context: the status it moved to, who, when and why."""
+
+    status: str
+    reason: Optional[str] = None
+    changed_by: Optional[str] = None
+    changed_at: datetime
 
 
 class WorkItemData(BaseModel):
@@ -478,6 +493,9 @@ SearchContextsRequestBody, SearchContextsRequest = _envelope(SearchContextsPaylo
 OpenContextRequestBody, OpenContextRequest = _envelope(OpenContextPayload, "OpenContext")
 ContextStatusChangeRequestBody, ContextStatusChangeRequest = _envelope(
     ContextStatusChangePayload, "ContextStatusChange"
+)
+ContextStatusHistoryRequestBody, ContextStatusHistoryRequest = _envelope(
+    ContextStatusHistoryPayload, "ContextStatusHistory"
 )
 WorkListRequestBody, WorkListRequest = _envelope(WorkListPayload, "WorkList")
 GetProjectionRequestBody, GetProjectionRequest = _envelope(GetProjectionPayload, "GetProjection")

@@ -127,6 +127,7 @@ from .g2p_activity import (
     G2PActivity,
     G2PActivityType,
     G2PActivityContext,
+    G2PActivityContextStatusChange,
     G2PActivityPeriodLock,
     G2PActivityIdempotencyKey,
     G2PActivityOutbox,

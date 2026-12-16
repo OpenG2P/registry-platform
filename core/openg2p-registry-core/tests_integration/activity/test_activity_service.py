@@ -81,7 +81,7 @@ async def test_idempotency_returns_same_activity(service, activity_types):
 
 async def test_sequence_warns_or_blocks(service, activity_types):
     data, _ = await service.append(sown(), "da1", "STAFF_PORTAL")  # PLANNED missing → WARN
-    assert data.rule_warnings and "PLANNED" in data.rule_warnings[0]
+    assert data.rule_warnings and "Planned" in data.rule_warnings[0]
     code = await _code(service.append(harvested(plot="LND-2"), "da1", "STAFF_PORTAL"))  # SOWN missing → BLOCK
     assert code == "ACT-ERR-009"
 
@@ -295,3 +295,70 @@ async def test_external_format_only(service, activity_types, database):
     data, _ = await service.append(sown(plot="ANY-FORMAT"), "da1", "STAFF_PORTAL")
     assert data.reference_checks["plot_id"]["status"] == "FORMAT_CHECKED"
     assert not any("plot_id" in w for w in (data.rule_warnings or []))
+
+
+async def _set_harvest_rules(database, **columns):
+    sets = ", ".join(f"{name} = {'true' if value else 'false'}" for name, value in columns.items())
+    async with database.begin() as conn:
+        await conn.execute(text(f"UPDATE g2p_activity_types SET {sets} WHERE activity_type = 'HARVESTED'"))
+
+
+async def _message(awaitable) -> tuple[str, str]:
+    with pytest.raises(G2PRegistryException) as info:
+        await awaitable
+    return info.value.code, info.value.message
+
+
+async def test_messages_name_the_activity(service, activity_types):
+    await service.append(planned(), "da1", "STAFF_PORTAL")
+    code, message = await _message(service.append(planned(), "da1", "STAFF_PORTAL"))
+    assert code == "ACT-ERR-010"
+    assert message.startswith("Planned is already recorded for this ") and "correct that activity" in message
+
+
+async def test_prior_awaiting_verification_warns(service, activity_types):
+    await service.append(planned(), "da1", "STAFF_PORTAL")
+    await service.append(sown(days=120), "da1", "STAFF_PORTAL")  # SUBMITTED: awaiting verification
+    data, _ = await service.append(harvested(), "da1", "STAFF_PORTAL")
+    assert "Sown is awaiting verification" in (data.rule_warnings or [])
+
+
+async def test_verified_prior_required(service, activity_types, database):
+    await _set_harvest_rules(database, requires_verified_prior=True)
+    await service.append(planned(), "da1", "STAFF_PORTAL")
+    sowing, _ = await service.append(sown(days=120), "da1", "STAFF_PORTAL")
+    code, message = await _message(service.append(harvested(), "da1", "STAFF_PORTAL"))
+    assert code == "ACT-ERR-009" and message == "Harvested needs Sown to be verified first"
+    await service.verify(REG, sowing.activity_id, "sup1")
+    data, outcome = await service.append(harvested(), "da1", "STAFF_PORTAL")
+    assert outcome == "CREATED" and not data.rule_warnings
+
+
+async def test_rejected_once_only_must_be_corrected_or_voided(service, activity_types, database):
+    await _set_harvest_rules(database, requires_verification=True)
+    await service.append(planned(), "da1", "STAFF_PORTAL")
+    await service.append(sown(days=120), "da1", "STAFF_PORTAL")
+    first, _ = await service.append(harvested(), "da1", "STAFF_PORTAL")
+    await service.verify(REG, first.activity_id, "sup1", remarks="quantity looks wrong", approve=False)
+
+    code, message = await _message(service.append(harvested(), "da1", "STAFF_PORTAL"))
+    assert code == "ACT-ERR-010" and "was rejected" in message and first.activity_id in message
+
+    corrected = await service.supersede(REG, first.activity_id, "quantity re-measured", "da1", "STAFF_PORTAL")
+    assert corrected.verification_status == "SUBMITTED"
+    await service.verify(REG, corrected.activity_id, "sup1", remarks="still wrong", approve=False)
+    await service.void(REG, corrected.activity_id, "recorded for the wrong plot", "sup1")
+    again, outcome = await service.append(harvested(), "da1", "STAFF_PORTAL")
+    assert outcome == "CREATED" and again.verification_status == "SUBMITTED"
+
+
+async def test_context_status_history(service, activity_types):
+    data, _ = await service.append(planned(), "da1", "STAFF_PORTAL")
+    await service.set_context_status(REG, data.context_id, True, "sup1", "season over")
+    await service.set_context_status(REG, data.context_id, False, "sup2", "late harvest to record")
+    history = await service.context_status_history(REG, data.context_id)
+    assert [(h.status, h.changed_by, h.reason) for h in history] == [
+        ("CLOSED", "sup1", "season over"),
+        ("OPEN", "sup2", "late harvest to record"),
+    ]
+    assert history[0].changed_at <= history[1].changed_at

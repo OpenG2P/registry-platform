@@ -177,13 +177,18 @@ class G2PActivitySampleService(BaseService):
             if step.verify and data.verification_status == ActivityVerificationStatusEnum.SUBMITTED.value:
                 await self.activities.verify(register_mnemonic, data.activity_id, SAMPLE_VERIFIER, "Sample: checked")
             if step.correction:
-                await self.activities.supersede(
+                corrected = await self.activities.supersede(
                     register_mnemonic, data.activity_id, step.correction["reason"], SAMPLE_ACTOR,
                     ActivityChannelEnum.SYSTEM.value,
                     payload={**data.payload, **(step.correction.get("payload") or {})},
                     idempotency_key=f"{activity.idempotency_key}:corrected", seeding=True,
                 )
                 created += 1  # the correcting activity
+                # A correction is verified again, as the activity it corrects was.
+                if step.verify and corrected.verification_status == ActivityVerificationStatusEnum.SUBMITTED.value:
+                    await self.activities.verify(
+                        register_mnemonic, corrected.activity_id, SAMPLE_VERIFIER, "Sample: checked"
+                    )
         if created:
             _logger.info("Loaded %s sample activities into %s", created, register_mnemonic)
         return created

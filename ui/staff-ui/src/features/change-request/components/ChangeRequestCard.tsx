@@ -82,41 +82,44 @@ export default function ChangeRequestCard({
                         },
                     ],
                 },
-                {
-                    content: (
-                        <>
-                            <div className="flex items-center gap-1 leading-none">
-                                <span className="text-[16px] font-medium text-neutral-first">
-                                    {t('attached_documents')}
-                                </span>
-                                <Image
-                                    src="/images/changerequest/attached_doc_icon.png"
-                                    alt=""
-                                    width={14}
-                                    height={14}
-                                    className="mb-0.5 ml-0.5"
-                                />
-                            </div>
-                            <div className="flex flex-col gap-2 font-normal text-[16px] text-neutral-first/50">
-                                {documents.slice(0, 3).map((doc, docIndex) => (
-                                    <DocumentRow
-                                        key={doc.presigned_url ?? docIndex}
-                                        doc={doc}
-                                    />
-                                ))}
-                                {Array.from({ length: Math.max(0, 3 - documents.length) }).map((_, idx) => (
-                                    <span
-                                        key={`placeholder-${idx}`}
-                                        className="invisible flex items-center gap-2"
-                                        aria-hidden
-                                    >
-                                        placeholder
+                // Only when the request has documents: a form without an upload has none to show.
+                ...(documents.length > 0 ? [
+                    {
+                        content: (
+                            <>
+                                <div className="flex items-center gap-1 leading-none">
+                                    <span className="text-[16px] font-medium text-neutral-first">
+                                        {t('attached_documents')}
                                     </span>
-                                ))}
-                            </div>
-                        </>
-                    ),
-                },
+                                    <Image
+                                        src="/images/changerequest/attached_doc_icon.png"
+                                        alt=""
+                                        width={14}
+                                        height={14}
+                                        className="mb-0.5 ml-0.5"
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-2 font-normal text-[16px] text-neutral-first/50">
+                                    {documents.slice(0, 3).map((doc, docIndex) => (
+                                        <DocumentRow
+                                            key={doc.presigned_url ?? docIndex}
+                                            doc={doc}
+                                        />
+                                    ))}
+                                    {Array.from({ length: Math.max(0, 3 - documents.length) }).map((_, idx) => (
+                                        <span
+                                            key={`placeholder-${idx}`}
+                                            className="invisible flex items-center gap-2"
+                                            aria-hidden
+                                        >
+                                            placeholder
+                                        </span>
+                                    ))}
+                                </div>
+                            </>
+                        ),
+                    },
+                ] : []),
             ]}
         />
     );

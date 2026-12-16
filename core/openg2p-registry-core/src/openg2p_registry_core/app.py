@@ -113,6 +113,7 @@ from .models import (
     G2PActivity,
     G2PActivityType,
     G2PActivityContext,
+    G2PActivityContextStatusChange,
     G2PActivityPeriodLock,
     G2PActivityIdempotencyKey,
     G2PActivityOutbox,
@@ -396,6 +397,7 @@ class Initializer(BaseInitializer):
             # guard). Registries need no migration code of their own.
             await G2PActivityType.create_migrate()
             await G2PActivityContext.create_migrate()
+            await G2PActivityContextStatusChange.create_migrate()
             await G2PActivityPeriodLock.create_migrate()
             await G2PActivityIdempotencyKey.create_migrate()
             await G2PActivityOutbox.create_migrate()
@@ -459,7 +461,8 @@ async def migrate_activity_core_tables() -> None:
     """Bring the shared activity tables up to the current models, and version activity-type schemas."""
     partitions = G2PActivityPartitionService.get_component() or G2PActivityPartitionService()
     for model in (
-        G2PActivityType, G2PActivityContext, G2PActivityPeriodLock, G2PActivityIdempotencyKey, G2PActivityOutbox,
+        G2PActivityType, G2PActivityContext, G2PActivityContextStatusChange, G2PActivityPeriodLock,
+        G2PActivityIdempotencyKey, G2PActivityOutbox,
         G2PActivityTemporaryReference, G2PActivityIndicator, G2PActivityOdkForm, G2PActivityOdkFailure,
         G2PActivityTypeSchema, G2PActivityEnrichment, G2PActivityAggregate, G2PActivityAggregateHistory,
         G2PActivityParticipant,

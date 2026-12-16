@@ -22,6 +22,7 @@ const ACTIONS = new Set([
     "open_context",
     "close_context",
     "reopen_context",
+    "get_context_status_history",
     "get_work_list",
     "get_projection",
     "search_projections",

@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from ..models import G2PActivityContext
+from ..models import ActivityStatusEnum, ActivityVerificationStatusEnum, G2PActivityContext
 from .g2p_activity_registry_service import ActivityRegister
 from .g2p_activity_rule_service import active_filter
 
@@ -49,6 +49,25 @@ class G2PActivityProjectionService(BaseService):
                 await session.execute(
                     select(model)
                     .where(model.context_id == context_id, active_filter(model))
+                    .order_by(model.occurred_at, model.recorded_at)
+                )
+            ).scalars()
+        )
+
+    async def rejected_activities(self, session, register: ActivityRegister, context_id: str,
+                                  activity_type: str) -> list:
+        """The context's ACTIVE activities of this type that were rejected (waiting to be corrected or voided)."""
+        model = register.activity_model
+        return list(
+            (
+                await session.execute(
+                    select(model)
+                    .where(
+                        model.context_id == context_id,
+                        model.activity_type == activity_type,
+                        model.status == ActivityStatusEnum.ACTIVE.value,
+                        model.verification_status == ActivityVerificationStatusEnum.REJECTED.value,
+                    )
                     .order_by(model.occurred_at, model.recorded_at)
                 )
             ).scalars()

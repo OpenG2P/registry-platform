@@ -240,6 +240,7 @@ async def _prepare_database():
 
     from openg2p_registry_core.models import (
         G2PActivityContext,
+        G2PActivityContextStatusChange,
         G2PActivityIdempotencyKey,
         G2PActivityIndicator,
         G2PActivityOdkFailure,
@@ -261,6 +262,7 @@ async def _prepare_database():
         G2PRegisterDefinition,
         G2PActivityType,
         G2PActivityContext,
+        G2PActivityContextStatusChange,
         G2PActivityPeriodLock,
         G2PActivityIdempotencyKey,
         G2PActivityOutbox,
@@ -399,6 +401,7 @@ async def activity_types(database):
             "g2p_activity_field_works",
             "g2p_activity_projection_field_works",
             "g2p_activity_contexts",
+            "g2p_activity_context_status_changes",
             "g2p_activity_idempotency_keys",
             "g2p_activity_outbox",
             "g2p_activity_period_locks",

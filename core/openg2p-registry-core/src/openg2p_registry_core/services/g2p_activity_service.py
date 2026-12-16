@@ -43,6 +43,7 @@ from ..models import (
     G2PActivityAggregate,
     G2PActivityAggregateHistory,
     G2PActivityContext,
+    G2PActivityContextStatusChange,
     G2PActivityEnrichment,
     G2PActivityIdempotencyKey,
     G2PActivityOutbox,
@@ -57,6 +58,7 @@ from ..repositories import ActivityPolicyRepository
 from ..schemas.activity import (
     ActivityAggregateData,
     ActivityContextData,
+    ContextStatusChangeData,
     ActivityData,
     ActivityInput,
     ActivityTypeSchemaData,
@@ -228,9 +230,20 @@ class G2PActivityService(BaseService):
         context_activities = []
         if context is not None:
             context_activities = await self.projections.current_activities(session, register, context.context_id)
+            rejected = []
+            if not type_row.is_repeatable:
+                rejected = await self.projections.rejected_activities(
+                    session, register, context.context_id, type_row.activity_type
+                )
             if superseding is not None:
                 context_activities = [a for a in context_activities if a.activity_id != superseding.activity_id]
-            warnings += self.rules.check_context_rules(type_row, payload, context_activities, occurred_at)
+                rejected = [a for a in rejected if a.activity_id != superseding.activity_id]
+            warnings += self.rules.check_context_rules(
+                type_row, payload, context_activities, occurred_at,
+                rejected_activities=rejected,
+                type_names=await self.registry.activity_type_names(session, register.register_id),
+                context_type=context.context_type,
+            )
         warnings += domain.validate(type_row.activity_type, payload, context_activities) or []
         geo_dimensions = await self.geo.resolve(session, register, type_row, activity, payload, context, versions)
 
@@ -640,9 +653,39 @@ class G2PActivityService(BaseService):
                     context.closed_at = None
                     context.closed_by = None
                     context.close_reason = reason
+                self._record_status_change(session, context, actor, reason)
                 await session.flush()
                 await self.projections.recompute(session, register, context_id)
             return ActivityContextData.model_validate(context, from_attributes=True)
+
+    @staticmethod
+    def _record_status_change(session, context, actor: str, reason: Optional[str]) -> None:
+        session.add(
+            G2PActivityContextStatusChange(
+                register_id=context.register_id,
+                context_id=context.context_id,
+                status=context.status,
+                reason=reason,
+                changed_by=actor,
+            )
+        )
+
+    async def context_status_history(self, register_mnemonic: str, context_id: str) -> list[ContextStatusChangeData]:
+        """Each close and reopen of the context, oldest first."""
+        async with self._session_maker()() as session:
+            register = await self.registry.get_register(session, register_mnemonic)
+            await self._get_context(session, register, context_id)
+            rows = (
+                await session.execute(
+                    select(G2PActivityContextStatusChange)
+                    .where(
+                        G2PActivityContextStatusChange.register_id == register.register_id,
+                        G2PActivityContextStatusChange.context_id == context_id,
+                    )
+                    .order_by(G2PActivityContextStatusChange.changed_at)
+                )
+            ).scalars()
+            return [ContextStatusChangeData.model_validate(row, from_attributes=True) for row in rows]
 
     # ============================================================== work list
 
@@ -1020,6 +1063,7 @@ class G2PActivityService(BaseService):
             old.closed_at = self.now()
             old.closed_by = actor
             old.close_reason = f"Replaced by {context.context_key}"
+            self._record_status_change(session, old, actor, old.close_reason)
         await session.flush()
         await self.projections.recompute(session, register, old.context_id)
 

@@ -18,6 +18,7 @@ from openg2p_registry_core.schemas import (
     ComputeIndicatorRequest,
     EmptyRequest,
     ContextStatusChangeRequest,
+    ContextStatusHistoryRequest,
     GetActivityRequest,
     GetProjectionRequest,
     LatestActivityRequest,
@@ -89,6 +90,7 @@ class G2PActivityController(BaseController):
             ("/open_context", self.open_context),
             ("/close_context", self.close_context),
             ("/reopen_context", self.reopen_context),
+            ("/get_context_status_history", self.get_context_status_history),
             ("/get_work_list", self.get_work_list),
             ("/get_projection", self.get_projection),
             ("/search_projections", self.search_projections),
@@ -262,6 +264,11 @@ class G2PActivityController(BaseController):
             request,
             self.activities.set_context_status(p.register_mnemonic, p.context_id, False, _actor(http_request), p.reason),
         )
+
+    @require_permissions(VIEW)
+    async def get_context_status_history(self, request: ContextStatusHistoryRequest) -> ActivityResponse:
+        p = request.request_body.request_payload
+        return await self._respond(request, self.activities.context_status_history(p.register_mnemonic, p.context_id))
 
     # ------------------------------------------------ work lists / projections
 

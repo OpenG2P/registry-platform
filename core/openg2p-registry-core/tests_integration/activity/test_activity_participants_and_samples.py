@@ -95,6 +95,8 @@ async def test_a_crop_season_can_replace_another(service, activity_types, databa
     assert old.status == "CLOSED" and "Replaced by" in old.close_reason
     assert projected[first.context_id].replaced_by_context_id == second.context_id
     assert projected[second.context_id].replaces_context_id == first.context_id
+    history = await service.context_status_history(REG, first.context_id)
+    assert [(h.status, h.reason) for h in history] == [("CLOSED", old.close_reason)]
 
 
 async def test_samples_load_once_through_the_write_path(service, activity_types, database):

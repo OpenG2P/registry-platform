@@ -18,8 +18,10 @@ export interface ActivityRegister {
 export interface RegisterUiHints {
     /** Payload fields shown on an activity's row in lists. */
     summary_fields?: string[];
-    /** Projection columns shown in the context list. */
+    /** Projection columns the context list offers. */
     context_columns?: string[];
+    /** Of those, the ones shown until the user picks others in the list's Columns menu (all when unset). */
+    context_default_columns?: string[];
     /** Fields a new batch row copies from the row above (e.g. the period being recorded). */
     batch_carry_fields?: string[];
     search_placeholder?: string;
@@ -89,6 +91,8 @@ export interface ActivityType {
     is_repeatable: boolean;
     requires_prior_types?: string[] | null;
     sequence_enforcement: string;
+    /** The prior types must also be verified, not only recorded. */
+    requires_verified_prior?: boolean;
     due_rule?: { after_type: string; min_days?: number; max_days?: number } | null;
     max_backdate_days?: number | null;
     requires_verification: boolean;
@@ -223,6 +227,14 @@ export interface ActivityContext {
     /** The context this one replaced (e.g. the crop was changed), and the one that replaced it. */
     replaces_context_id?: string | null;
     replaced_by_context_id?: string | null;
+}
+
+/** One close or reopen of a context: the status it moved to, who, when and why. */
+export interface ContextStatusChange {
+    status: "OPEN" | "CLOSED";
+    reason?: string | null;
+    changed_by?: string | null;
+    changed_at: string;
 }
 
 export interface WorkItem {

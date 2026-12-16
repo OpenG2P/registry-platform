@@ -132,6 +132,15 @@ class G2PActivityRegistryService(BaseService):
             )
         return row
 
+    async def activity_type_names(self, session, register_id: str) -> dict[str, str]:
+        """Display name per activity type of the register (inactive ones too), for messages."""
+        rows = await session.execute(
+            select(G2PActivityType.activity_type, G2PActivityType.display_name).where(
+                G2PActivityType.register_id == register_id
+            )
+        )
+        return {activity_type: display_name for activity_type, display_name in rows}
+
     async def list_activity_types(self, session, register_id: str, include_inactive: bool = False):
         stmt = select(G2PActivityType).where(G2PActivityType.register_id == register_id)
         if not include_inactive:

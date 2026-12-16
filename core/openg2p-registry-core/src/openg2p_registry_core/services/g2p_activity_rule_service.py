@@ -2,18 +2,20 @@
 
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from jsonschema import Draft202012Validator, FormatChecker
 from openg2p_fastapi_common.service import BaseService
 from sqlalchemy import and_, or_, select
 
 from ..errors import G2PRegistryErrorCodes, G2PRegistryException
-from ..models import G2PActivityPeriodLock
+from ..models import ActivityVerificationStatusEnum, G2PActivityPeriodLock
 
 _logger = logging.getLogger("g2p-activity-rule-service")
 
 BLOCK = "BLOCK"
+# A prior activity counts as verified when it was verified or needs no verification.
+_TRUSTED = {ActivityVerificationStatusEnum.VERIFIED.value, ActivityVerificationStatusEnum.NOT_REQUIRED.value}
 
 
 def _raise(code: G2PRegistryErrorCodes, message: str):
@@ -81,16 +83,38 @@ class G2PActivityRuleService(BaseService):
         payload: dict[str, Any],
         context_activities: list,
         occurred_at: datetime,
+        rejected_activities: Sequence = (),
+        type_names: Optional[dict[str, str]] = None,
+        context_type: Optional[str] = None,
     ) -> list[str]:
-        """Rules against the context's current (ACTIVE, not rejected) activities. Returns warnings."""
+        """Rules against the context's current (ACTIVE, not rejected) activities. Returns warnings.
+
+        ``rejected_activities`` are the context's ACTIVE but rejected activities
+        of this type: a once-only type cannot be recorded again while one is
+        waiting to be corrected or voided. ``type_names`` (activity type →
+        display name) and ``context_type`` only word the messages.
+        """
+        names = type_names or {}
+
+        def name(activity_type: str) -> str:
+            return names.get(activity_type) or activity_type
+
+        here = f"this {context_type.replace('_', ' ').lower()}" if context_type else "this context"
+        this_type = name(activity_type_row.activity_type)
         warnings: list[str] = []
         same_type = [a for a in context_activities if a.activity_type == activity_type_row.activity_type]
 
         if not activity_type_row.is_repeatable and same_type:
             _raise(
                 G2PRegistryErrorCodes.ACTIVITY_NOT_REPEATABLE,
-                f"{activity_type_row.activity_type} is already recorded for this context "
-                f"(activity {same_type[0].activity_id}); supersede it to correct it",
+                f"{this_type} is already recorded for {here} (activity {same_type[0].activity_id}): "
+                "correct that activity to change it",
+            )
+        if not activity_type_row.is_repeatable and rejected_activities:
+            _raise(
+                G2PRegistryErrorCodes.ACTIVITY_NOT_REPEATABLE,
+                f"{this_type} was rejected for {here} (activity {rejected_activities[0].activity_id}): "
+                "correct it or void it before recording it again",
             )
 
         fields = activity_type_row.uniqueness_fields or []
@@ -100,22 +124,30 @@ class G2PActivityRuleService(BaseService):
                 if tuple(_normalise((existing.payload or {}).get(field)) for field in fields) == key:
                     _raise(
                         G2PRegistryErrorCodes.ACTIVITY_DUPLICATE,
-                        f"{activity_type_row.activity_type} with the same {', '.join(fields)} already exists "
+                        f"{this_type} with the same {', '.join(fields)} already exists "
                         f"(activity {existing.activity_id})",
                     )
 
         prior = activity_type_row.requires_prior_types or []
         if prior:
-            present = {a.activity_type for a in context_activities if a.occurred_at <= occurred_at}
+            earlier = [a for a in context_activities if a.occurred_at <= occurred_at]
+            present = {a.activity_type for a in earlier}
+            verified = {a.activity_type for a in earlier if a.verification_status in _TRUSTED}
             missing = [t for t in prior if t not in present]
+            unverified = [t for t in prior if t in present and t not in verified]
+            message = None
             if missing:
+                message = f"{this_type} recorded before {', '.join(name(t) for t in missing)} for {here}"
+            elif unverified and activity_type_row.requires_verified_prior:
                 message = (
-                    f"{activity_type_row.activity_type} recorded before {', '.join(missing)} "
-                    "for this context"
+                    f"{this_type} needs {', '.join(name(t) for t in unverified)} to be verified first"
                 )
+            if message:
                 if (activity_type_row.sequence_enforcement or "").upper() == BLOCK:
                     _raise(G2PRegistryErrorCodes.ACTIVITY_OUT_OF_SEQUENCE, message)
                 warnings.append(message)
+            elif unverified:
+                warnings.append(f"{', '.join(name(t) for t in unverified)} is awaiting verification")
         return warnings
 
     # --------------------------------------------------------------- due work

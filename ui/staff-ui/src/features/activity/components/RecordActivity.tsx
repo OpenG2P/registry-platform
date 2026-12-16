@@ -43,6 +43,8 @@ interface Props {
     contextId?: string;
     subject?: RecordSubject;
     initialType?: string;
+    /** Types that cannot be recorded here, with why (e.g. a once-only type already recorded for this context). */
+    unavailable?: Record<string, string>;
     onRecorded?: (activity: Activity) => void;
 }
 
@@ -52,10 +54,12 @@ interface Props {
  * survey across many plots. A single entry is pre-filled from the last
  * activity of the same type for the context or subject.
  */
-export default function RecordActivity({ registerMnemonic, types, fixed = {}, contextId, subject, initialType, onRecorded }: Props) {
+export default function RecordActivity({ registerMnemonic, types, fixed = {}, contextId, subject, initialType, unavailable = {}, onRecorded }: Props) {
     const api = useActivityApi();
     const { hints } = useRegisterHints(registerMnemonic);
-    const [activityType, setActivityType] = useState(initialType ?? types[0]?.activity_type ?? "");
+    const [activityType, setActivityType] = useState(
+        initialType ?? (types.find((t) => !unavailable[t.activity_type]) ?? types[0])?.activity_type ?? "",
+    );
     const [occurredOn, setOccurredOn] = useState<string | undefined>(new Date().toISOString().slice(0, 10));
     const [rows, setRows] = useState<Record<string, JsonValue>[]>([{ ...fixed }]);
     const [results, setResults] = useState<AppendResult[] | null>(null);
@@ -161,7 +165,11 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
                     Activity
                     <select className="border border-secondary-second rounded-md px-3 py-2 bg-neutral-second text-sm min-w-60"
                         value={activityType} onChange={(e) => changeType(e.target.value)}>
-                        {types.map((t) => <option key={t.activity_type} value={t.activity_type}>{t.display_name}</option>)}
+                        {types.map((t) => (
+                            <option key={t.activity_type} value={t.activity_type} disabled={!!unavailable[t.activity_type]}>
+                                {t.display_name}{unavailable[t.activity_type] ? ` (${unavailable[t.activity_type]})` : ""}
+                            </option>
+                        ))}
                     </select>
                 </label>
                 <div className="flex flex-col gap-1 text-sm font-medium">
@@ -172,7 +180,8 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
             {type?.description && <p className="text-sm opacity-80">{type.description}</p>}
             {type?.requires_prior_types?.length ? (
                 <p className="text-xs opacity-70">
-                    Expected after: {type.requires_prior_types.join(", ")}
+                    Expected after: {type.requires_prior_types.map((t) => types.find((x) => x.activity_type === t)?.display_name ?? t).join(", ")}
+                    {type.requires_verified_prior ? ", verified" : ""}
                     {type.sequence_enforcement === "BLOCK" ? " (required)" : " (a warning otherwise)"}
                     {type.requires_verification ? " · A supervisor verifies it" : ""}
                 </p>
@@ -207,7 +216,7 @@ export default function RecordActivity({ registerMnemonic, types, fixed = {}, co
             ))}
 
             <div className="flex flex-wrap gap-3">
-                <button type="button" disabled={busy || !type || !occurredOn || !!missingText} onClick={submit}
+                <button type="button" disabled={busy || !type || !!unavailable[activityType] || !occurredOn || !!missingText} onClick={submit}
                     title={missingText ? `Fill in: ${missingText}` : undefined}
                     className="px-5 py-2 rounded-md bg-primary-first text-neutral-second text-sm disabled:opacity-50">
                     {busy ? "Saving…" : rows.length > 1 ? `Save ${rows.length} activities` : "Save"}
