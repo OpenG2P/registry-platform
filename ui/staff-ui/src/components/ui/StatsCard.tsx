@@ -5,6 +5,7 @@ import { useFetch } from "@/shared/hooks/useFetch";
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import Image from "next/image";
+import { activityRegisterPath } from '@/features/activity/utils/labels';
 
 interface StatsCardProps {
     stats_endpoint: string;
@@ -19,6 +20,14 @@ type StatsRow = {
     value: string | number;
     imageUrl?: string;
     href?: string;
+};
+
+const getRegisterHref = (purpose?: string, mnemonic?: string): string | undefined => {
+    if (!mnemonic) return undefined;
+    const slug = String(mnemonic).toLowerCase();
+    if (purpose === "REGISTER") return `/register/${slug}`;
+    if (purpose === "ACTIVITY") return activityRegisterPath(mnemonic);
+    return undefined;
 };
 
 const StatsCard = ({
@@ -51,9 +60,7 @@ const StatsCard = ({
                     label: t(item.register_subject),
                     value: item.total_record_count,
                     imageUrl: item.register_icon?.startsWith('data:') ? item.register_icon : undefined,
-                    href: item.register_mnemonic
-                        ? `/register/${String(item.register_mnemonic).toLowerCase()}`
-                        : undefined,
+                    href: getRegisterHref(item.register_purpose, item.register_mnemonic),
                 })),
             };
         }

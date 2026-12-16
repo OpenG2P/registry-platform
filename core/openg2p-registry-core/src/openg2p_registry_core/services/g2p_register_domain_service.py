@@ -196,8 +196,13 @@ class G2PRegisterDomainService(BaseService):
             )
 
             # Compute scores for each candidate
+            incoming_internal_record_id = incoming_data.get("internal_record_id")
             results = []
             for candidate in candidates:
+                # Skip the candidate when it is the same register row as this intake or change request.
+                if incoming_internal_record_id and getattr(candidate, "internal_record_id", None) == incoming_internal_record_id:
+                    continue
+
                 score = self._compute_score(
                     incoming_data,
                     candidate,
