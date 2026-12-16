@@ -195,8 +195,9 @@ async def test_supersede_void_and_projection(service, activity_types, database):
     voided = await service.void(REG, corrected.activity_id, "entered for the wrong person", "sup1")
     assert voided.status == "VOIDED"
     async with database.connect() as conn:
-        stage = (await conn.execute(text("SELECT stage FROM g2p_activity_projection_field_works"))).scalar()
+        stage, area = (await conn.execute(text("SELECT stage, area_sown_ha FROM g2p_activity_projection_field_works"))).one()
     assert stage == "PLANNED"
+    assert area is None  # the voided sowing's area no longer applies
     assert await _code(service.void(REG, corrected.activity_id, "again", "sup1")) == "ACT-ERR-015"
 
 
@@ -346,8 +347,11 @@ async def test_rejected_once_only_must_be_corrected_or_voided(service, activity_
 
     corrected = await service.supersede(REG, first.activity_id, "quantity re-measured", "da1", "STAFF_PORTAL")
     assert corrected.verification_status == "SUBMITTED"
+    # Rejecting the correction voids it and brings back the rejected original, which still blocks.
     await service.verify(REG, corrected.activity_id, "sup1", remarks="still wrong", approve=False)
-    await service.void(REG, corrected.activity_id, "recorded for the wrong plot", "sup1")
+    assert (await service.get(REG, corrected.activity_id)).status == "VOIDED"
+    assert await _code(service.append(harvested(), "da1", "STAFF_PORTAL")) == "ACT-ERR-010"
+    await service.void(REG, first.activity_id, "recorded for the wrong plot", "sup1")
     again, outcome = await service.append(harvested(), "da1", "STAFF_PORTAL")
     assert outcome == "CREATED" and again.verification_status == "SUBMITTED"
 
@@ -362,3 +366,31 @@ async def test_context_status_history(service, activity_types):
         ("OPEN", "sup2", "late harvest to record"),
     ]
     assert history[0].changed_at <= history[1].changed_at
+
+
+async def test_rejected_correction_restores_the_original(service, activity_types, database):
+    await service.append(planned(), "da1", "STAFF_PORTAL")
+    original, _ = await service.append(sown(area=1.5), "da1", "STAFF_PORTAL")
+    await service.verify(REG, original.activity_id, "sup1")
+    correction = await service.supersede(
+        REG, original.activity_id, "area re-measured", "da1", "STAFF_PORTAL",
+        payload={**original.payload, "area_ha": 1.9},
+    )
+    assert correction.verification_status == "SUBMITTED"
+
+    rejected = await service.verify(REG, correction.activity_id, "sup1", remarks="area not re-measured", approve=False)
+    assert (rejected.status, rejected.verification_status) == ("VOIDED", "REJECTED")
+    assert rejected.status_reason == "Correction rejected: area not re-measured"
+    restored = await service.get(REG, original.activity_id)
+    assert (restored.status, restored.verification_status) == ("ACTIVE", "VERIFIED")
+    assert restored.superseded_by_activity_id is None and correction.activity_id in restored.status_reason
+    async with database.connect() as conn:
+        area = (await conn.execute(text("SELECT area_sown_ha FROM g2p_activity_projection_field_works"))).scalar()
+    assert float(area) == 1.5
+
+    # The original can be corrected again.
+    again = await service.supersede(
+        REG, original.activity_id, "area re-measured properly", "da1", "STAFF_PORTAL",
+        payload={**original.payload, "area_ha": 1.6},
+    )
+    assert again.supersedes_activity_id == original.activity_id

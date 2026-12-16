@@ -393,6 +393,8 @@ class G2PActivityService(BaseService):
                 row.verified_by = actor
                 row.verified_at = self.now()
                 row.verification_remarks = remarks
+                if not approve and row.supersedes_activity_id:
+                    await self._restore_corrected(session, register, row, actor, remarks)
                 await session.flush()
                 await self.projections.recompute(session, register, row.context_id)
                 self._outbox(
@@ -400,6 +402,31 @@ class G2PActivityService(BaseService):
                     ActivityOutboxEventEnum.VERIFIED.value if approve else ActivityOutboxEventEnum.REJECTED.value,
                 )
             return await self.to_data(session, register, row)
+
+    async def _restore_corrected(self, session, register, correction, actor: str, remarks: Optional[str]) -> None:
+        """A rejected correction is withdrawn and the activity it corrected is current again.
+
+        Correcting supersedes the original at once; if the correction is then
+        rejected, the original (e.g. a verified harvest) comes back as it was,
+        verification included, and the correction is voided so it is no longer
+        current and does not hold back another correction.
+        """
+        original = await self._get_for_update(session, register, correction.supersedes_activity_id)
+        if (
+            original.status != ActivityStatusEnum.SUPERSEDED.value
+            or original.superseded_by_activity_id != correction.activity_id
+        ):
+            return
+        now = self.now()
+        correction.status = ActivityStatusEnum.VOIDED.value
+        correction.status_reason = f"Correction rejected: {remarks}" if remarks else "Correction rejected"
+        correction.status_changed_by = actor
+        correction.status_changed_at = now
+        original.status = ActivityStatusEnum.ACTIVE.value
+        original.superseded_by_activity_id = None
+        original.status_reason = f"Restored: its correction {correction.activity_id} was rejected"
+        original.status_changed_by = actor
+        original.status_changed_at = now
 
     # ================================================================ reading
 

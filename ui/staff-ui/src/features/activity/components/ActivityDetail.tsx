@@ -95,7 +95,11 @@ export default function ActivityDetail({ registerMnemonic, activity, type, onCha
             <div className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-6">
                 {!!activity.rule_warnings?.length && (
                     <section className="rounded-md bg-toast-warning/15 p-3 text-sm">
-                        <h3 className="font-medium mb-1">Accepted with warnings</h3>
+                        <h3 className="font-medium mb-1">
+                            {activity.status === "ACTIVE" && activity.verification_status !== "REJECTED"
+                                ? "Accepted with warnings"
+                                : "Warnings when it was recorded"}
+                        </h3>
                         <ul className="list-disc pl-5">
                             {activity.rule_warnings.map((w) => <li key={w}>{w}</li>)}
                         </ul>
@@ -107,6 +111,9 @@ export default function ActivityDetail({ registerMnemonic, activity, type, onCha
                         <h3 className="font-medium">Correct this activity</h3>
                         <p className="text-sm opacity-80">
                             Saving records a new activity that supersedes this one. The original stays in the history.
+                            {activity.status === "ACTIVE" && activity.verification_status !== "NOT_REQUIRED"
+                                ? " If a supervisor rejects the correction, this one becomes current again."
+                                : ""}
                         </p>
                         {type && (
                             <SchemaForm

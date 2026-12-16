@@ -113,6 +113,12 @@ class G2PActivityProjectionService(BaseService):
         if unknown:
             _logger.warning("Projection values not in %s ignored: %s", projection_model.__tablename__, sorted(unknown))
         row = {key: value for key, value in values.items() if key in columns}
+        # A column the domain service no longer fills (e.g. the harvest figures once the
+        # harvest is rejected or voided) goes back to its default instead of keeping its old value.
+        for column in projection_model.__table__.columns:
+            if column.name not in row and not column.primary_key:
+                default = column.default
+                row[column.name] = default.arg if default is not None and getattr(default, "is_scalar", False) else None
         stmt = insert(projection_model).values(**row)
         stmt = stmt.on_conflict_do_update(
             index_elements=[projection_model.context_id],
