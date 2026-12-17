@@ -1,7 +1,7 @@
 """Configured rules for activities: payload schema, dates, period locks, sequence, uniqueness."""
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Sequence
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -16,6 +16,8 @@ _logger = logging.getLogger("g2p-activity-rule-service")
 BLOCK = "BLOCK"
 # A prior activity counts as verified when it was verified or needs no verification.
 _TRUSTED = {ActivityVerificationStatusEnum.VERIFIED.value, ActivityVerificationStatusEnum.NOT_REQUIRED.value}
+# A uniqueness field that is not in the payload: the day the activity happened (UTC).
+OCCURRED_ON = "occurred_on"
 
 
 def _raise(code: G2PRegistryErrorCodes, message: str):
@@ -119,13 +121,13 @@ class G2PActivityRuleService(BaseService):
 
         fields = activity_type_row.uniqueness_fields or []
         if fields:
-            key = tuple(_normalise(payload.get(field)) for field in fields)
+            key = _uniqueness_key(fields, payload, occurred_at)
             for existing in same_type:
-                if tuple(_normalise((existing.payload or {}).get(field)) for field in fields) == key:
+                if _uniqueness_key(fields, existing.payload or {}, existing.occurred_at) == key:
                     _raise(
                         G2PRegistryErrorCodes.ACTIVITY_DUPLICATE,
-                        f"{this_type} with the same {', '.join(fields)} already exists "
-                        f"(activity {existing.activity_id})",
+                        f"{this_type} with the same {_field_labels(activity_type_row, fields)} is already "
+                        f"recorded for {here} (activity {existing.activity_id}): correct that activity to change it",
                     )
 
         prior = activity_type_row.requires_prior_types or []
@@ -176,6 +178,29 @@ def _normalise(value):
     if isinstance(value, list):
         return tuple(sorted(_normalise(v) for v in value))
     return value
+
+
+def _day(value: Optional[datetime]) -> Optional[date]:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc)
+    return value.date()
+
+
+def _uniqueness_key(fields: list, payload: dict[str, Any], occurred_at: Optional[datetime]) -> tuple:
+    """The values two activities of a type may not share: payload fields, and the day for ``occurred_on``."""
+    return tuple(_day(occurred_at) if field == OCCURRED_ON else _normalise(payload.get(field)) for field in fields)
+
+
+def _field_labels(activity_type_row, fields: list) -> str:
+    """Word the uniqueness fields for a message: payload schema titles, "date" for ``occurred_on``."""
+    properties = (activity_type_row.payload_schema or {}).get("properties") or {}
+    labels = []
+    for field in fields:
+        title = "date" if field == OCCURRED_ON else (properties.get(field) or {}).get("title") or field
+        labels.append(title[:1].lower() + title[1:])
+    return labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} and {labels[-1]}"
 
 
 # Kept for callers that combine SQL-side filters with Python-side rules.

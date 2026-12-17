@@ -95,6 +95,28 @@ async def test_repeatable_and_uniqueness(service, activity_types):
     assert data.columns["crop"] == "MAIZE"
 
 
+async def test_uniqueness_by_day(service, activity_types, database):
+    """ "occurred_on" in uniqueness_fields: the same values again on the same day are a duplicate."""
+    async with database.begin() as conn:
+        await conn.execute(
+            text("UPDATE g2p_activity_types SET uniqueness_fields = CAST('[\"occurred_on\", \"crop\"]' AS JSONB) "
+                 "WHERE activity_type = 'SOWN'")
+        )
+    await service.append(planned(), "da1", "STAFF_PORTAL")
+    first, _ = await service.append(sown(crop="TEFF", days=20), "da1", "STAFF_PORTAL")
+    await service.append(sown(crop="TEFF", days=10), "da1", "STAFF_PORTAL")  # another day
+    await service.append(sown(crop="MAIZE", days=20), "da1", "STAFF_PORTAL")  # another crop, same day
+    with pytest.raises(G2PRegistryException) as info:
+        await service.append(sown(crop="TEFF", area=2, days=20), "da1", "STAFF_PORTAL")
+    assert info.value.code == "ACT-ERR-011"
+    assert "same date and crop" in info.value.message and first.activity_id in info.value.message
+
+    # A correction is not a duplicate of the activity it corrects.
+    corrected = await service.supersede(REG, first.activity_id, "area re-measured", "da1", "STAFF_PORTAL",
+                                        payload={**first.payload, "area_ha": 1.2})
+    assert corrected.payload["area_ha"] == 1.2
+
+
 async def test_payload_schema_and_strict_reference(service, activity_types):
     assert await _code(service.append(sown(area=-1), "da1", "STAFF_PORTAL")) == "ACT-ERR-004"
     assert await _code(service.append(sown(crop="COFFEE"), "da1", "STAFF_PORTAL")) == "ACT-ERR-005"

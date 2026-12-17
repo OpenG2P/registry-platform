@@ -157,7 +157,9 @@ class G2PActivityType(BaseORMModel):
     requires_context: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_repeatable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # Payload fields that, with the context, must be unique among ACTIVE rows
-    # of this type (e.g. ["crop"] → one SOWN per plot × season × crop).
+    # of this type (e.g. ["crop"] → one SOWN per plot × season × crop). The
+    # reserved name "occurred_on" stands for the day the activity happened
+    # (e.g. ["occurred_on", "cause"] → one damage report per cause per day).
     uniqueness_fields: Mapped[list] = mapped_column(JSONB, nullable=True)
     # Activity types that must already exist (ACTIVE) in the context.
     requires_prior_types: Mapped[list] = mapped_column(JSONB, nullable=True)
