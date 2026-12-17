@@ -29,7 +29,7 @@ from iam_core.user_auth.middleware import (
     CsrfMiddleware,
     ResolvePermissionMiddleware,
 )
-from openg2p_registry_agent_portal_api.helpers.agent_token import AgentTokenMiddleware
+from iam_core.user_auth.middleware.agent_auth import AgentAuthMiddleware
 
 # Unauthenticated by design: liveness and the API description. The eSignet
 # callback is NOT here — it is served by the staff portal's registrant-auth
@@ -56,7 +56,7 @@ app = initializer.return_app()
 # CSRF -> Audit -> ValidateAndRefresh -> ResolvePermission -> DataPolicy -> app
 #
 # Token validation runs only on @requires_auth / @require_permissions routes, and
-# only accepts an agent application token. AgentTokenMiddleware also stores the
+# only accepts an agent application token. AgentAuthMiddleware also stores the
 # single Keycloak group as request.state.agency_id. Data policy runs on
 # @data_policy routes and reads AGC_ / AGT_ roles. ResolvePermission still
 # guards the credential routes that declare @require_permissions.
@@ -74,7 +74,11 @@ app.add_middleware(
     client_id=_config.keycloak_client_id,
     allow_by_default=True,
 )
-app.add_middleware(AgentTokenMiddleware)
+app.add_middleware(
+    AgentAuthMiddleware,
+    iam_api_url=_config.auth_provider_api_url,
+    application_mnemonic=_config.keycloak_client_id,
+)
 # Added LAST so it is the OUTERMOST wrapper: by the time it runs after
 # call_next, token validation and the permission check have populated
 # request.state, so the audit records the real actor and the real outcome.

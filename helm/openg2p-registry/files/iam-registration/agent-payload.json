@@ -1,7 +1,9 @@
 {
   "application_mnemonic": "__APPLICATION_MNEMONIC__",
   "application_url": "__APPLICATION_URL__",
-  "is_registry": false,
+  "user_type": "agent",
+  "application_type": "__APPLICATION_TYPE__",
+  "api_url": "__API_URL__",
   "application_description": "__APPLICATION_DESCRIPTION__",
   "active": true,
   "permissions": [

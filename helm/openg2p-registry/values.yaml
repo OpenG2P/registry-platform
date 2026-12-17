@@ -580,12 +580,15 @@ iamRegister:
   # and it is a value (not a file) precisely so a wrapper chart can set it: a
   # subchart's .Files cannot be overridden by its parent.
   applicationDescription: "OpenG2P Registry"
-  # Optional staff API base URL stored as staff_api_url on the IAM application.
-  # IAM uses this (not a global REGISTRY_API_URL) to load register fields for
-  # data policies. Defaults to https://<staffApi.hostname>.
+  # Product stored on both the staff and agent IAM applications.
+  # SPA-Registry, IB-Registry, Domain-Registry, PBMS, or Bridge.
+  applicationType: Domain-Registry
+  # Optional staff API base URL stored as api_url on the staff IAM application.
+  # IAM uses this to load register fields for data policies.
+  # Defaults to https://<staffApi.hostname>.
   # apiUrl: ""
-  # Optional agent API base URL stored as agent_api_url. Defaults to
-  # https://<agentPortalApi.hostname>.
+  # Optional agent API base URL stored as api_url on the agent IAM application.
+  # Defaults to https://<agentPortalApi.hostname>.
   # agentApiUrl: ""
   image:
     repository: curlimages/curl
