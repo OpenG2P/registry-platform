@@ -695,7 +695,7 @@
       ]
     },
     {
-      "role_mnemonic": "register:issue_credential",
+      "role_mnemonic": "Credential Issuer",
       "role_description": "Field agent who may issue verifiable credentials. Granted in the Keycloak `agent` realm, not to staff.",
       "active": true,
       "permissions": [
@@ -703,7 +703,7 @@
       ]
     },
     {
-      "role_mnemonic": "register:verify_credential",
+      "role_mnemonic": "Credential Verifier",
       "role_description": "Field agent who may check a presented credential. Separate from issuing one.",
       "active": true,
       "permissions": [

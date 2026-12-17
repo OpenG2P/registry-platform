@@ -112,7 +112,7 @@ spec:
                   -e "s|__API_URL__|${STAFF_API_URL}|g" \
                   -e "s|__AGENT_APPLICATION_MNEMONIC__|${AGENT_APP_MNEMONIC}|g" \
                   -e "s|__APPLICATION_DESCRIPTION__|${APP_DESCRIPTION}|g" \
-                  /payload/payload.json > /tmp/body.json
+                  /payload/staff-payload.json > /tmp/body.json
 
               echo "Requesting access token from ${TOKEN_URL}"
               i=0
