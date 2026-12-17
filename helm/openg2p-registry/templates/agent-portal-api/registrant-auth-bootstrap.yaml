@@ -14,7 +14,7 @@
   The IAM permission and role that authorise issuance are NOT here: the
   iam-register Job already publishes this registry's catalogue to IAM over its
   authenticated API, so `register:issue_credential` is declared in
-  files/iam-registration/payload.json alongside the staff permissions.
+  files/iam-registration/staff-payload.json alongside the staff permissions.
 
   It writes into one schema this chart does not own (eSignet's). That is
   deliberate and is why it is a switch: eSignet's client-mgmt API is
