@@ -82,6 +82,7 @@ class Settings(ExtSettings):
     functional_id_allocation_beat_producer_frequency: Optional[int] = None
     functional_id_allocation_beat_producer_enabled: bool = True
     functional_id_allocation_beat_producer_no_of_tasks: Optional[int] = None
+    functional_id_allocation_beat_producer_batch_size: Optional[int] = None
     functional_id_updation_beat_producer_frequency: Optional[int] = None
     functional_id_updation_beat_producer_enabled: bool = True
     functional_id_updation_beat_producer_no_of_tasks: Optional[int] = None

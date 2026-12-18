@@ -139,7 +139,7 @@ services:
   # ── Commons platform services ──────────────────────────────────────────────
 
   iam-staff-portal-api:
-    image: openg2p/iam-staff-portal-api:1.4.2
+    image: openg2p/iam-staff-api:1.5.0-rc.171
     environment:
       IAM_STAFF_DB_HOSTNAME: postgres
       IAM_STAFF_DB_PORT: "5432"
@@ -502,6 +502,7 @@ services:
       REGISTRY_CELERY_WORKERS_MINIO_READ_SECRET_KEY: *minio-root-password
       REGISTRY_CELERY_WORKERS_FUNCTIONAL_ID_GENERATION_URL: http://id-generator:8000/v1
       REGISTRY_CELERY_WORKERS_ID_GENERATION_ALLOCATION_PATH: "/idgenerator/{id_type}/id"
+      REGISTRY_CELERY_WORKERS_ID_GENERATION_ALLOCATION_BATCH_PATH: "/idgenerator/{id_type}/ids"
       REGISTRY_CELERY_WORKERS_PARTNER_MGMT_API_URL: http://pm-partner-api:8000
       REGISTRY_CELERY_WORKERS_PARTNER_MGMT_ADMIN_API_URL: http://pm-staff-api:8000
       REGISTRY_CELERY_WORKERS_PARTNER_MGMT_ADMIN_TOKEN_URL: http://keycloak:8080/realms/staff/protocol/openid-connect/token
@@ -592,6 +593,9 @@ services:
       LOAD_GEO_DATA: "false"
       SYNC_GEO_WIDGETS: "false"
       LOAD_SAMPLE_DATA: "false"
+      # Policies are gated with sample data. The gate needs them for
+      # FUNC_AWE_ENABLED intake and change requests, without demo rows.
+      LOAD_AWE_POLICIES: "true"
       LOAD_IMAGES: "false"
       LOAD_TEMPLATES: "true"
       STAFF_API_URL: http://staff-api:8000
