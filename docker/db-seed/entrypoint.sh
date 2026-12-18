@@ -30,6 +30,10 @@ set -e
 #
 # AWE database (implementation extension data; optional):
 #   AWE_DB_SEED_ENABLED — "true" to seed the AWE Postgres database
+#   LOAD_AWE_POLICIES   — "true" to load awe_meta_data approval policies/stages/
+#                         approver rules. Defaults to true, which is what 1.2.2
+#                         did whenever AWE seeding was on. The functional gate
+#                         sets it without turning on LOAD_SAMPLE_DATA.
 #   AWE_PGHOST, AWE_PGPORT, AWE_PGDATABASE, AWE_PGUSER, AWE_PGPASSWORD
 #   AWE_CALLBACK_HMAC_SECRET    — callback_secret row + registry staff API
 #   AWE_CALLBACK_SECRET_ID        — callback_secret row id (per-release; default "registry")
@@ -43,6 +47,10 @@ LOAD_SAMPLE_DATA="${LOAD_SAMPLE_DATA:-false}"
 LOAD_IMAGES="${LOAD_IMAGES:-false}"
 LOAD_TEMPLATES="${LOAD_TEMPLATES:-false}"
 AWE_DB_SEED_ENABLED="${AWE_DB_SEED_ENABLED:-false}"
+# 1.2.2 loaded these whenever AWE seeding was on. Default stays on so a Helm
+# install that does not set the flag keeps that. The functional gate sets it
+# true without LOAD_SAMPLE_DATA.
+LOAD_AWE_POLICIES="${LOAD_AWE_POLICIES:-true}"
 
 SEED_DIR="/seed"
 META_DATA_DIR="${SEED_DIR}/meta_data"
@@ -184,7 +192,10 @@ else
   echo "[db-seed] Skipping template upload (LOAD_TEMPLATES=${LOAD_TEMPLATES})."
 fi
 
-# 6. Optionally seed AWE database (policies, stages, callback_secret)
+# 6. AWE database (when AWE is on).
+#    - The callback secret, always: AWE needs it to call this release back.
+#    - The approval policies when LOAD_AWE_POLICIES=true. Until they exist, a
+#      submission is refused with AWE's "No active policy" error.
 if [ "$AWE_DB_SEED_ENABLED" = "true" ]; then
   if [ -z "$AWE_PGDATABASE" ] || [ -z "$AWE_PGHOST" ]; then
     echo "[db-seed] AWE_DB_SEED_ENABLED but AWE DB env incomplete — skipping AWE seed."
@@ -192,8 +203,13 @@ if [ "$AWE_DB_SEED_ENABLED" = "true" ]; then
     echo "---------------------------------------------"
     echo " AWE DB : ${AWE_PGDATABASE}@${AWE_PGHOST}:${AWE_PGPORT:-5432}"
     echo "---------------------------------------------"
-    run_sql_files "$AWE_META_DATA_DIR" "AWE meta_data" \
-      "$AWE_PGHOST" "${AWE_PGPORT:-5432}" "$AWE_PGDATABASE" "$AWE_PGUSER" "$AWE_PGPASSWORD"
+    if [ "$LOAD_AWE_POLICIES" = "true" ]; then
+      run_sql_files "$AWE_META_DATA_DIR" "AWE sample approval policies" \
+        "$AWE_PGHOST" "${AWE_PGPORT:-5432}" "$AWE_PGDATABASE" "$AWE_PGUSER" "$AWE_PGPASSWORD"
+    else
+      echo "[db-seed] Skipping the sample approval policies (LOAD_AWE_POLICIES=${LOAD_AWE_POLICIES}):" \
+           "set the policies up in AWE's admin portal."
+    fi
     run_callback_secret
   fi
 fi
