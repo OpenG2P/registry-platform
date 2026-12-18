@@ -21,6 +21,11 @@ set -e
 #
 # AWE database (implementation extension data; optional):
 #   AWE_DB_SEED_ENABLED — "true" to seed the AWE Postgres database
+#   LOAD_AWE_POLICIES   — "true" to load awe_meta_data approval policies/stages/
+#                         approver rules. Defaults to LOAD_SAMPLE_DATA (demo
+#                         policies name alex.carter / nina.patel). Functional
+#                         gate sets this true without LOAD_SAMPLE_DATA so
+#                         intake/CR can resolve AWE policy keys.
 #   AWE_PGHOST, AWE_PGPORT, AWE_PGDATABASE, AWE_PGUSER, AWE_PGPASSWORD
 #   AWE_CALLBACK_HMAC_SECRET    — callback_secret row + registry staff API
 #   AWE_CALLBACK_SECRET_ID        — callback_secret row id (per-release; default "registry")
@@ -31,6 +36,8 @@ PGPORT="${PGPORT:-5432}"
 LOAD_SAMPLE_DATA="${LOAD_SAMPLE_DATA:-false}"
 LOAD_IMAGES="${LOAD_IMAGES:-false}"
 AWE_DB_SEED_ENABLED="${AWE_DB_SEED_ENABLED:-false}"
+# Default matches LOAD_SAMPLE_DATA so helm production stays unchanged.
+LOAD_AWE_POLICIES="${LOAD_AWE_POLICIES:-$LOAD_SAMPLE_DATA}"
 # Optional seeds an extension ships but not every install wants, as
 # /seed/optional/<name>/*.sql — e.g. an activity register a registry offers as
 # an option. Comma-separated names; empty runs none.
@@ -171,11 +178,12 @@ python3 /seed/upload_templates.py
 # 5. AWE database (when AWE is on).
 #    - The callback secret, always: AWE needs it to call this release back.
 #    - The approval policies (awe_meta_data/*.sql: policies, stages, approver
-#      rules), only with sample data: they name the demo approvers. In
-#      production the policies are set up in AWE's admin portal, under the
-#      policy keys the registry's awe-integration meta-data binds its forms and
-#      change requests to; until then a submission is refused with AWE's
-#      "No active policy" error. Existing policies are never changed.
+#      rules) when LOAD_AWE_POLICIES=true (defaults to LOAD_SAMPLE_DATA): they
+#      name the demo approvers. In production the policies are set up in AWE's
+#      admin portal, under the policy keys the registry's awe-integration
+#      meta-data binds its forms and change requests to; until then a
+#      submission is refused with AWE's "No active policy" error. Existing
+#      policies are never changed.
 if [ "$AWE_DB_SEED_ENABLED" = "true" ]; then
   if [ -z "$AWE_PGDATABASE" ] || [ -z "$AWE_PGHOST" ]; then
     echo "[db-seed] AWE_DB_SEED_ENABLED but AWE DB env incomplete — skipping AWE seed."
@@ -183,11 +191,11 @@ if [ "$AWE_DB_SEED_ENABLED" = "true" ]; then
     echo "---------------------------------------------"
     echo " AWE DB : ${AWE_PGDATABASE}@${AWE_PGHOST}:${AWE_PGPORT:-5432}"
     echo "---------------------------------------------"
-    if [ "$LOAD_SAMPLE_DATA" = "true" ]; then
+    if [ "$LOAD_AWE_POLICIES" = "true" ]; then
       run_sql_files "$AWE_META_DATA_DIR" "AWE sample approval policies" \
         "$AWE_PGHOST" "${AWE_PGPORT:-5432}" "$AWE_PGDATABASE" "$AWE_PGUSER" "$AWE_PGPASSWORD"
     else
-      echo "[db-seed] Skipping the sample approval policies (LOAD_SAMPLE_DATA=${LOAD_SAMPLE_DATA}):" \
+      echo "[db-seed] Skipping the sample approval policies (LOAD_AWE_POLICIES=${LOAD_AWE_POLICIES}):" \
            "set the policies up in AWE's admin portal."
     fi
     run_callback_secret
