@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from helpers.partner_consent_keys import DEFAULT_DENIED_SCOPES
 from helpers.partner_dci import build_search_envelope
 from helpers.partner_http import PartnerClient
 from helpers.seed_manifest import subject
@@ -71,9 +70,20 @@ def test_dci_sync_search_clamps_to_consented_scopes(partner: PartnerClient, step
     if _meta(response).get("consent_enforcement") != "enabled":
         pytest.skip("consent enforcement disabled")
 
+    # 1.3 filters register fields to consented data scopes before the DCI
+    # template renders; denied section values must not appear in the payload.
+    fields = seeded["fields"]
+    denied_markers = [
+        fields["primary_livelihood"],
+        fields["secondary_livelihood"],
+        seeded["functional_record_id"],
+    ]
     for record in _records(response):
-        leaked = [s for s in DEFAULT_DENIED_SCOPES if s in record]
-        assert not leaked, f"leaked unconsented scopes: {sorted(leaked)}"
+        blob = str(record).lower()
+        for marker in denied_markers:
+            assert str(marker).lower() not in blob, (
+                f"unconsented section field leaked ({marker!r}): {record!r}"
+            )
 
 
 @pytest.mark.tier3

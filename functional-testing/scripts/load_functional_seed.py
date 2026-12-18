@@ -115,7 +115,7 @@ def verify(dsn: str, manifest: dict) -> list[str]:
                 cur,
                 """
                 SELECT internal_record_id, link_internal_record_id, first_name,
-                       middle_name, last_name, record_status
+                       middle_name, last_name, foundational_id, record_status
                 FROM g2p_register_individuals WHERE internal_record_id = %s
                 """,
                 (ind["internal_record_id"],),
@@ -128,7 +128,13 @@ def verify(dsn: str, manifest: dict) -> list[str]:
                         f"individual.link: expected {ind['link_internal_record_id']!r} "
                         f"got {ind_row.get('link_internal_record_id')!r}"
                     )
-                for key in ("first_name", "middle_name", "last_name", "record_status"):
+                for key in (
+                    "first_name",
+                    "middle_name",
+                    "last_name",
+                    "foundational_id",
+                    "record_status",
+                ):
                     expected = ind["fields"][key]
                     actual = ind_row.get(key)
                     if actual != expected and str(actual) != str(expected):

@@ -25,3 +25,17 @@ def task_limit() -> int:
     if specific is None:
         return _config.no_of_tasks_to_process
     return int(specific)
+
+
+def task_batch_size() -> int:
+    """Max queue ids placed in one worker message.
+
+    The caller must be the beat producer function. The setting name is
+    ``<function>_batch_size``. A missing setting means the whole group
+    goes in one message.
+    """
+    name = sys._getframe(1).f_code.co_name
+    specific = getattr(_config, f"{name}_batch_size", None)
+    if specific is None:
+        return 0
+    return max(0, int(specific))

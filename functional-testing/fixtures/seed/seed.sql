@@ -77,6 +77,7 @@ ON CONFLICT (internal_record_id) DO UPDATE SET
 INSERT INTO g2p_register_individuals (
   internal_record_id,
   functional_record_id,
+  foundational_id,
   link_internal_record_id,
   record_name,
   search_text,
@@ -102,6 +103,7 @@ INSERT INTO g2p_register_individuals (
 ) VALUES (
   'i001',
   'IN-FUNC-001',
+  'FUNC-GATE-SUBJECT',
   'h001',
   'FUNCSEEDInd001 Func Seed',
   'FUNCSEEDInd001 Func Seed Tester IN-FUNC-001',
@@ -127,6 +129,7 @@ INSERT INTO g2p_register_individuals (
 )
 ON CONFLICT (internal_record_id) DO UPDATE SET
   functional_record_id = EXCLUDED.functional_record_id,
+  foundational_id = EXCLUDED.foundational_id,
   link_internal_record_id = EXCLUDED.link_internal_record_id,
   record_name = EXCLUDED.record_name,
   search_text = EXCLUDED.search_text,
