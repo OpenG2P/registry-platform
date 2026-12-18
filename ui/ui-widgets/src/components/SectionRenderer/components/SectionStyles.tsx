@@ -35,9 +35,9 @@ export const SectionStyles = ({
       min-width: 50% !important;
       max-width: 50% !important;
       flex-shrink: 0 !important;
-      overflow: hidden !important;
-      text-overflow: ellipsis !important;
-      white-space: nowrap !important;
+      /* A long label wraps instead of being cut off ("Coordinator n…"). */
+      white-space: normal !important;
+      overflow-wrap: anywhere !important;
     }
     @media (max-width: 639px) {
       .${sectionClassId} label.owt-text,
@@ -69,9 +69,9 @@ export const SectionStyles = ({
       overflow: hidden !important;
     }
     ${readonlySingleLineValueTextCss} {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      /* A long value wraps in its half of the row instead of being cut off. */
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .${sectionClassId} .TextAreaDisplayWidget > .flex-1 > pre {
       min-width: 0;

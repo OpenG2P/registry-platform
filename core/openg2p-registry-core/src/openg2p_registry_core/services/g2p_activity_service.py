@@ -69,6 +69,7 @@ from ..schemas.activity import (
     TemporaryReferenceData,
     WorkItemData,
 )
+from .g2p_activity_domain_service import call_validate
 from .g2p_activity_geo_service import G2PActivityGeoService
 from .g2p_activity_projection_service import G2PActivityProjectionService
 from .g2p_activity_reference_service import CatalogueVersions, G2PActivityReferenceService
@@ -136,6 +137,10 @@ class G2PActivityService(BaseService):
                 async with session.begin():
                     register = await self.registry.get_register(session, activity.register_mnemonic)
                     row = await self._find_by_idempotency_key(session, register, activity.idempotency_key)
+                    if row is None:
+                        # Not a race on the key after all: report the real error.
+                        raise
+                    self._require_same_source(row, partner_id, activity.idempotency_key)
                     outcome = DUPLICATE
             return await self.to_data(session, register, row), outcome
 
@@ -176,14 +181,14 @@ class G2PActivityService(BaseService):
                 results.append(
                     AppendActivityResult(index=index, outcome=FAILED, error_code=error.code, error_message=error.message)
                 )
-            except Exception as error:  # keep going; report the item
+            except Exception:  # keep going; report the item (the detail goes to the log only)
                 _logger.exception("Append failed for item %s", index)
                 results.append(
                     AppendActivityResult(
                         index=index,
                         outcome=FAILED,
                         error_code=G2PRegistryErrorCodes.UNEXPECTED_ERROR.value[1],
-                        error_message=str(error),
+                        error_message=G2PRegistryErrorCodes.UNEXPECTED_ERROR.value[0],
                     )
                 )
         return results
@@ -198,10 +203,19 @@ class G2PActivityService(BaseService):
         partner_id: Optional[str],
         superseding=None,
         seeding: bool = False,
+        check_dates: bool = True,
     ):
         if activity.idempotency_key:
             existing = await self._find_by_idempotency_key(session, register, activity.idempotency_key)
             if existing is not None:
+                self._require_same_source(existing, partner_id, activity.idempotency_key)
+                if superseding is not None and existing.supersedes_activity_id != superseding.activity_id:
+                    # The key names another activity: a correction must not supersede with it.
+                    raise _error(
+                        G2PRegistryErrorCodes.ACTIVITY_DUPLICATE,
+                        f"Idempotency key {activity.idempotency_key} is already used by activity "
+                        f"{existing.activity_id}: use a new key for this correction",
+                    )
                 return existing, DUPLICATE
 
         type_row = await self.registry.get_activity_type(session, register.register_id, activity.activity_type)
@@ -223,7 +237,7 @@ class G2PActivityService(BaseService):
         )
 
         context = await self._resolve_context(session, register, type_row, activity, payload, actor)
-        if not seeding:
+        if check_dates and not seeding:
             self.rules.check_dates(type_row, occurred_at, now)
         await self.rules.check_period_lock(session, register.register_id, type_row.activity_type, occurred_at)
 
@@ -244,7 +258,7 @@ class G2PActivityService(BaseService):
                 type_names=await self.registry.activity_type_names(session, register.register_id),
                 context_type=context.context_type,
             )
-        warnings += domain.validate(type_row.activity_type, payload, context_activities) or []
+        warnings += call_validate(domain, type_row.activity_type, payload, context_activities, occurred_at) or []
         geo_dimensions = await self.geo.resolve(session, register, type_row, activity, payload, context, versions)
 
         model = register.activity_model
@@ -322,6 +336,12 @@ class G2PActivityService(BaseService):
             async with session.begin():
                 register = await self.registry.get_register(session, register_mnemonic)
                 old = await self._get_for_update(session, register, activity_id)
+                if idempotency_key:
+                    # A retried correction that already went through returns that correction.
+                    done = await self._find_by_idempotency_key(session, register, idempotency_key)
+                    if done is not None and done.supersedes_activity_id == old.activity_id:
+                        self._require_same_source(done, partner_id, idempotency_key)
+                        return await self.to_data(session, register, done)
                 self._require_state(old, ActivityStatusEnum.ACTIVE.value)
                 await self.rules.check_period_lock(session, register.register_id, old.activity_type, old.occurred_at)
                 if payload is not None:
@@ -329,7 +349,7 @@ class G2PActivityService(BaseService):
                 replacement = ActivityInput(
                     register_mnemonic=register_mnemonic,
                     activity_type=old.activity_type,
-                    occurred_at=occurred_at if (occurred_at or occurred_on_ec) else old.occurred_at,
+                    occurred_at=occurred_at if occurred_at else old.occurred_at,
                     occurred_on_ec=occurred_on_ec,
                     subject_type=old.subject_type,
                     subject_id=old.subject_id,
@@ -340,14 +360,19 @@ class G2PActivityService(BaseService):
                     source_record_id=old.source_record_id,
                     idempotency_key=idempotency_key,
                 )
+                # The backdating limit applies to a new date only: an old activity can still be corrected.
+                date_changed = self._occurred_at(replacement) != old.occurred_at
                 new, _ = await self._append(
-                    session, register, replacement, actor, channel, partner_id, superseding=old, seeding=seeding
+                    session, register, replacement, actor, channel, partner_id, superseding=old, seeding=seeding,
+                    check_dates=date_changed,
                 )
                 old.status = ActivityStatusEnum.SUPERSEDED.value
                 old.superseded_by_activity_id = new.activity_id
                 old.status_reason = reason
                 old.status_changed_by = actor
                 old.status_changed_at = self.now()
+                # The correction keeps its own reason, so it survives if the correction is rejected.
+                new.status_reason = reason
                 await session.flush()
                 if old.context_id != new.context_id:
                     await self.projections.recompute(session, register, old.context_id)
@@ -386,6 +411,7 @@ class G2PActivityService(BaseService):
                         G2PRegistryErrorCodes.ACTIVITY_INVALID_STATE,
                         f"Activity is {row.verification_status}, not awaiting verification",
                     )
+                await self.rules.check_period_lock(session, register.register_id, row.activity_type, row.occurred_at)
                 row.verification_status = (
                     ActivityVerificationStatusEnum.VERIFIED.value if approve
                     else ActivityVerificationStatusEnum.REJECTED.value
@@ -417,9 +443,14 @@ class G2PActivityService(BaseService):
             or original.superseded_by_activity_id != correction.activity_id
         ):
             return
+        await self.rules.check_period_lock(session, register.register_id, original.activity_type, original.occurred_at)
+        await self._check_restorable(session, register, original, correction)
         now = self.now()
         correction.status = ActivityStatusEnum.VOIDED.value
-        correction.status_reason = f"Correction rejected: {remarks}" if remarks else "Correction rejected"
+        rejected = f"Correction rejected: {remarks}" if remarks else "Correction rejected"
+        # Keep why the correction was made after the rejection's own wording.
+        correction.status_reason = f"{rejected}. Corrected because: {correction.status_reason}" \
+            if correction.status_reason else rejected
         correction.status_changed_by = actor
         correction.status_changed_at = now
         original.status = ActivityStatusEnum.ACTIVE.value
@@ -427,6 +458,40 @@ class G2PActivityService(BaseService):
         original.status_reason = f"Restored: its correction {correction.activity_id} was rejected"
         original.status_changed_by = actor
         original.status_changed_at = now
+
+    async def _check_restorable(self, session, register, original, correction) -> None:
+        """The original comes back only if the context's rules still allow it (e.g. no duplicate since)."""
+        if not original.context_id or original.verification_status == ActivityVerificationStatusEnum.REJECTED.value:
+            return  # a rejected original is not current: it blocks nothing and nothing blocks it
+        try:
+            type_row = await self.registry.get_activity_type(
+                session, register.register_id, original.activity_type, include_inactive=True
+            )
+            context = await self._get_context(session, register, original.context_id)
+            others = [
+                a for a in await self.projections.current_activities(session, register, original.context_id)
+                if a.activity_id != correction.activity_id
+            ]
+            rejected = []
+            if not type_row.is_repeatable:
+                rejected = [
+                    a for a in await self.projections.rejected_activities(
+                        session, register, original.context_id, type_row.activity_type
+                    )
+                    if a.activity_id != correction.activity_id
+                ]
+            self.rules.check_context_rules(
+                type_row, original.payload or {}, others, original.occurred_at,
+                rejected_activities=rejected,
+                type_names=await self.registry.activity_type_names(session, register.register_id),
+                context_type=context.context_type,
+            )
+        except G2PRegistryException as error:
+            raise G2PRegistryException(
+                code=error.code,
+                message=f"Rejecting this correction would bring back activity {original.activity_id}, "
+                        f"which breaks a rule: {error.message}. Correct or void the correction instead",
+            ) from None
 
     # ================================================================ reading
 
@@ -670,16 +735,27 @@ class G2PActivityService(BaseService):
             async with session.begin():
                 register = await self.registry.get_register(session, register_mnemonic)
                 context = await self._get_context(session, register, context_id, for_update=True)
+                wanted = ActivityContextStatusEnum.CLOSED.value if close else ActivityContextStatusEnum.OPEN.value
+                if context.status == wanted:
+                    raise _error(
+                        G2PRegistryErrorCodes.ACTIVITY_INVALID_STATE, f"Context {context.context_key} is already {wanted}"
+                    )
+                if not close and context.replaced_by_context_id:
+                    # Reopening it would leave two open contexts for one thing (e.g. a plot's season).
+                    raise _error(
+                        G2PRegistryErrorCodes.ACTIVITY_INVALID_STATE,
+                        f"Context {context.context_key} was replaced by {context.replaced_by_context_id}: "
+                        "record in that one instead",
+                    )
+                context.status = wanted
                 if close:
-                    context.status = ActivityContextStatusEnum.CLOSED.value
                     context.closed_at = self.now()
                     context.closed_by = actor
                     context.close_reason = reason
                 else:
-                    context.status = ActivityContextStatusEnum.OPEN.value
                     context.closed_at = None
                     context.closed_by = None
-                    context.close_reason = reason
+                    context.close_reason = None  # the reopen reason is in the status history
                 self._record_status_change(session, context, actor, reason)
                 await session.flush()
                 await self.projections.recompute(session, register, context_id)
@@ -732,16 +808,17 @@ class G2PActivityService(BaseService):
                     continue
                 after = model.__table__.alias("after_activity")
                 done = model.__table__.alias("done_activity")
-                done_exists = (
-                    select(done.c.activity_id)
-                    .where(
-                        done.c.context_id == after.c.context_id,
-                        done.c.activity_type == type_row.activity_type,
-                        done.c.status == ActivityStatusEnum.ACTIVE.value,
-                        done.c.verification_status != ActivityVerificationStatusEnum.REJECTED.value,
+                done_conditions = [
+                    done.c.context_id == after.c.context_id,
+                    done.c.activity_type == type_row.activity_type,
+                    done.c.status == ActivityStatusEnum.ACTIVE.value,
+                ]
+                if type_row.is_repeatable:
+                    # A rejected once-only activity is not due again: it is corrected or voided, not re-recorded.
+                    done_conditions.append(
+                        done.c.verification_status != ActivityVerificationStatusEnum.REJECTED.value
                     )
-                    .exists()
-                )
+                done_exists = select(done.c.activity_id).where(*done_conditions).exists()
                 stmt = (
                     select(after, G2PActivityContext.context_key)
                     .join(G2PActivityContext, G2PActivityContext.context_id == after.c.context_id)
@@ -777,7 +854,9 @@ class G2PActivityService(BaseService):
                             due_status=status,
                         )
                     )
-            items.sort(key=lambda item: (item.due_status != "OVERDUE", item.due_by or item.due_from))
+            items.sort(key=lambda item: (
+                item.due_status != "OVERDUE", item.due_by or item.due_from, item.context_id, item.activity_type,
+            ))
             total = len(items)
             if pagination:
                 start = (pagination.current_page - 1) * pagination.page_size
@@ -1012,7 +1091,8 @@ class G2PActivityService(BaseService):
     def _convert_ethiopian_dates(type_row, payload: dict) -> dict:
         for field in type_row.ethiopian_date_fields or []:
             entered = payload.pop(f"{field}_ec", None)
-            if entered and not payload.get(field):
+            # A date given in the Ethiopian calendar wins, e.g. over the old date a partner's correction merges in.
+            if entered:
                 try:
                     payload[field] = parse_ethiopian_date(str(entered)).isoformat()
                 except EthiopianDateError as error:
@@ -1154,15 +1234,25 @@ class G2PActivityService(BaseService):
 
     async def _get_for_update(self, session, register, activity_id: str):
         model = register.activity_model
-        row = (
+        found = (await session.execute(select(model.context_id).where(model.activity_id == activity_id))).first()
+        if found is None:
+            raise _error(G2PRegistryErrorCodes.ACTIVITY_NOT_FOUND, f"Activity {activity_id} not found")
+        if found.context_id:
+            # The context first, then the row: every write takes its locks in this order, so a correction,
+            # an append and a rejection in one context queue instead of deadlocking.
+            await self._get_context(session, register, found.context_id, for_update=True)
+        return (
             await session.execute(select(model).where(model.activity_id == activity_id).with_for_update())
         ).scalar()
-        if row is None:
-            raise _error(G2PRegistryErrorCodes.ACTIVITY_NOT_FOUND, f"Activity {activity_id} not found")
-        if row.context_id:
-            # Lock the context too, so correcting and appending in one context never interleave.
-            await self._get_context(session, register, row.context_id, for_update=True)
-        return row
+
+    @staticmethod
+    def _require_same_source(row, partner_id: Optional[str], key: str) -> None:
+        """An idempotency key answers only for its own source: another partner's key is a conflict, not a duplicate."""
+        if (row.source_partner_id or None) != (partner_id or None):
+            raise _error(
+                G2PRegistryErrorCodes.ACTIVITY_DUPLICATE,
+                f"Idempotency key {key} is already used by another source: use a key of your own",
+            )
 
     @staticmethod
     def _require_state(row, status: str) -> None:
@@ -1211,13 +1301,15 @@ class G2PActivityService(BaseService):
 
     @staticmethod
     def _sort(model, pagination):
+        """A column the caller names (``-`` for descending), then the activity id so pages never overlap."""
         sort_by = pagination.sort_by if pagination else None
         if sort_by:
             descending = sort_by.startswith("-")
-            column = getattr(model, sort_by.lstrip("-"), None)
-            if column is not None:
-                return [column.desc() if descending else column.asc(), model.activity_id]
-        return [model.occurred_at.desc(), model.recorded_at.desc()]
+            column = model.__table__.columns.get(sort_by.lstrip("-"))
+            if column is None:
+                raise _error(G2PRegistryErrorCodes.REQUEST_VALIDATION_ERROR, f"Cannot sort by {sort_by.lstrip('-')}")
+            return [column.desc() if descending else column.asc(), model.activity_id]
+        return [model.occurred_at.desc(), model.recorded_at.desc(), model.activity_id]
 
 
 def _jsonable(value: Any) -> Any:

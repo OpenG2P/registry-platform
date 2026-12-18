@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { EC_MONTHS, ecMonthDays, ecToGregorian, gregorianToEc } from "../utils/ethiopianCalendar";
+import { localToday } from "../utils/labels";
 
 interface Props {
     id: string;
@@ -22,15 +23,19 @@ export default function EthiopianDateInput({ id, value, onChange, disabled }: Pr
     // shown date always follows `value`.
     const [draft, setDraft] = useState<[number, number, number] | null>(null);
     const ec = draft ?? (value ? gregorianToEc(value) : null);
+    // A part not chosen yet defaults to this Ethiopian year (not a fixed one).
+    const thisYear = gregorianToEc(localToday())[0];
 
     const updateEc = (next: [number, number, number]) => {
         const [y, m, d] = next;
-        const day = Math.min(d, ecMonthDays(y, m));
+        const day = m ? Math.min(d, ecMonthDays(y, m)) : d;
         if (y > 1900 && m && day) {
             setDraft(null);
             onChange(ecToGregorian(y, m, day));
         } else {
+            // A part was cleared: the date is no longer complete, so it is no longer set.
             setDraft([y, m, day]);
+            if (value) onChange(undefined);
         }
     };
 
@@ -46,8 +51,8 @@ export default function EthiopianDateInput({ id, value, onChange, disabled }: Pr
                             aria-label="Day"
                             className={inputClass}
                             disabled={disabled}
-                            value={ec?.[2] ?? ""}
-                            onChange={(e) => updateEc([ec?.[0] ?? 2019, ec?.[1] ?? 1, Number(e.target.value)])}
+                            value={ec?.[2] || ""}
+                            onChange={(e) => updateEc([ec?.[0] ?? thisYear, ec?.[1] ?? 1, Number(e.target.value)])}
                         >
                             <option value="">Day</option>
                             {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
@@ -59,8 +64,8 @@ export default function EthiopianDateInput({ id, value, onChange, disabled }: Pr
                             aria-label="Month"
                             className={inputClass}
                             disabled={disabled}
-                            value={ec?.[1] ?? ""}
-                            onChange={(e) => updateEc([ec?.[0] ?? 2019, Number(e.target.value), ec?.[2] ?? 1])}
+                            value={ec?.[1] || ""}
+                            onChange={(e) => updateEc([ec?.[0] ?? thisYear, Number(e.target.value), ec?.[2] ?? 1])}
                         >
                             <option value="">Month</option>
                             {EC_MONTHS.map((name, i) => (
@@ -74,7 +79,7 @@ export default function EthiopianDateInput({ id, value, onChange, disabled }: Pr
                             className={`${inputClass} w-24`}
                             disabled={disabled}
                             placeholder="Year"
-                            value={ec?.[0] ?? ""}
+                            value={ec?.[0] || ""}
                             onChange={(e) => updateEc([Number(e.target.value), ec?.[1] ?? 1, ec?.[2] ?? 1])}
                         />
                     </>

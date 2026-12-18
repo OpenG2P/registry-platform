@@ -25,6 +25,7 @@ from ..errors import G2PRegistryErrorCodes, G2PRegistryException
 from ..models import (
     ActivityChannelEnum,
     DocumentBucket,
+    G2PActivityIdempotencyKey,
     G2PActivityOdkFailure,
     G2PActivityOdkForm,
     G2PRegisterDefinition,
@@ -67,7 +68,9 @@ class OdkCentralClient:
     async def submissions_since(self, project_id: int, form_id: str, since: Optional[str], top: int) -> list[dict]:
         params = {"$orderby": "__system/submissionDate asc", "$top": str(top), "$expand": "*"}
         if since:
-            params["$filter"] = f"__system/submissionDate gt {since}"
+            # ge, not gt: a submission with the same date as the last one read is not skipped (the
+            # idempotency key makes re-reading safe).
+            params["$filter"] = f"__system/submissionDate ge {since}"
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.get(
                 f"{self.base_url}/v1/projects/{project_id}/forms/{form_id}.svc/Submissions",
@@ -93,6 +96,10 @@ class OdkCentralClient:
             )
             response.raise_for_status()
             return response.content, response.headers.get("content-type", "application/octet-stream")
+
+
+def idempotency_key(config, instance_id: str) -> str:
+    return f"odk:{config.odk_form_id}:{instance_id}"
 
 
 def read_path(submission: dict, path: str) -> Any:
@@ -180,13 +187,15 @@ class G2PActivityOdkService(BaseService):
             async with self._session_maker()() as session:
                 config = await session.get(G2PActivityOdkForm, config_id)
                 mnemonic = (await session.get(G2PRegisterDefinition, config.register_id)).register_mnemonic
+            since = config.last_submission_date
             submissions = await self.client.submissions_since(
-                config.odk_project_id, config.odk_form_id, config.last_submission_date, page_size
+                config.odk_project_id, config.odk_form_id, since, page_size
             )
             for submission in submissions:
                 outcome = await self.ingest_submission(config, mnemonic, submission, run_id)
+                reread = since and (submission.get("__system") or {}).get("submissionDate") == since
                 created += outcome == "CREATED"
-                duplicates += outcome == "DUPLICATE"
+                duplicates += outcome == "DUPLICATE" and not reread  # the cursor's own submission, read again
                 failed += outcome == "FAILED"
             async with self._session_maker()() as session:
                 async with session.begin():
@@ -197,7 +206,8 @@ class G2PActivityOdkService(BaseService):
                     config.last_error = None
                     config.submissions_pulled += created + duplicates
                     config.submissions_failed += failed
-            if len(submissions) < page_size:
+            cursor_moved = bool(submissions) and submissions[-1].get("__system", {}).get("submissionDate") != since
+            if len(submissions) < page_size or not cursor_moved:
                 return {"created": created, "duplicates": duplicates, "failed": failed}
 
     async def retry_failures(self, config_id: str) -> dict[str, int]:
@@ -224,7 +234,13 @@ class G2PActivityOdkService(BaseService):
         instance_id = submission.get("__id") or read_path(submission, "meta/instanceID")
         system = submission.get("__system") or {}
         if system.get("reviewState") == "rejected":
+            # Rejected in ODK review: nothing to record, and nothing left to retry.
+            await self._resolve_failure(config.odk_form_config_id, instance_id)
             return "SKIPPED"
+        if await self._already_recorded(config, instance_id):
+            # Before mapping, so a re-read never uploads its attachments again.
+            await self._resolve_failure(config.odk_form_config_id, instance_id)
+            return "DUPLICATE"
         try:
             activity = await self.map_submission(config, mnemonic, submission, instance_id)
             if run_id:
@@ -243,6 +259,18 @@ class G2PActivityOdkService(BaseService):
                 G2PRegistryErrorCodes.UNEXPECTED_ERROR.value[1], str(error),
             )
         return "FAILED"
+
+    async def _already_recorded(self, config, instance_id: str) -> bool:
+        async with self._session_maker()() as session:
+            found = (
+                await session.execute(
+                    select(G2PActivityIdempotencyKey.activity_id).where(
+                        G2PActivityIdempotencyKey.register_id == config.register_id,
+                        G2PActivityIdempotencyKey.idempotency_key == idempotency_key(config, instance_id),
+                    )
+                )
+            ).scalar()
+            return found is not None
 
     async def map_submission(
         self, config: G2PActivityOdkForm, mnemonic: str, submission: dict, instance_id: str
@@ -264,7 +292,7 @@ class G2PActivityOdkService(BaseService):
                 register_mnemonic=mnemonic,
                 payload=payload,
                 source_record_id=instance_id,
-                idempotency_key=f"odk:{config.odk_form_id}:{instance_id}",
+                idempotency_key=idempotency_key(config, instance_id),
                 **{k: v for k, v in values.items() if v not in (None, "")},
             )
         except ValueError as error:

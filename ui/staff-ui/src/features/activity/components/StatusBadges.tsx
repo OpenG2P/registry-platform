@@ -8,7 +8,8 @@ export function StatusBadge({ status }: { status: Activity["status"] }) {
     return <span className={`${pill} ${style}`}>{status === "VOIDED" ? "Voided" : "Superseded"}</span>;
 }
 
-export function VerificationBadge({ status }: { status: Activity["verification_status"] }) {
+/** `current`: the activity is still active, so a rejection means it no longer counts until it is corrected or voided. */
+export function VerificationBadge({ status, current = false }: { status: Activity["verification_status"]; current?: boolean }) {
     if (status === "NOT_REQUIRED") return null;
     const styles: Record<string, string> = {
         SUBMITTED: "bg-toast-warning/20 text-neutral-first",
@@ -16,7 +17,13 @@ export function VerificationBadge({ status }: { status: Activity["verification_s
         REJECTED: "bg-toast-failed/15 text-toast-failed",
     };
     const labels: Record<string, string> = { SUBMITTED: "Awaiting verification", VERIFIED: "Verified", REJECTED: "Rejected" };
-    return <span className={`${pill} ${styles[status]}`}>{labels[status]}</span>;
+    const label = status === "REJECTED" && current ? "Rejected — not counted" : labels[status];
+    return <span className={`${pill} ${styles[status]}`}>{label}</span>;
+}
+
+/** Faded in lists: no longer counts (superseded, voided, or rejected). */
+export function isInactive(activity: Pick<Activity, "status" | "verification_status">): boolean {
+    return activity.status !== "ACTIVE" || activity.verification_status === "REJECTED";
 }
 
 export function DueBadge({ status }: { status: "DUE" | "OVERDUE" | "NOT_YET_DUE" }) {

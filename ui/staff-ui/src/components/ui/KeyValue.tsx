@@ -57,9 +57,10 @@ export function KeyValue({
         );
     }
 
+    // items-baseline: the label (16px) and the value (14px) sit on one line instead of the value riding high.
     return (
         <div
-            className={`flex w-full overflow-hidden leading-relaxed text-neutral-first${root ? ` ${root}` : ''}`}
+            className={`flex w-full items-baseline overflow-hidden leading-relaxed text-neutral-first${root ? ` ${root}` : ''}`}
         >
             <span
                 className="w-1/2 min-w-0 truncate text-[16px] font-normal text-neutral-first/50"

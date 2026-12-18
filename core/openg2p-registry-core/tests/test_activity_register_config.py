@@ -152,6 +152,18 @@ def test_registry_reports_an_invalid_configuration(tmp_path, monkeypatch):
     assert "unknown operator 'bad'" in info.value.message
 
 
+def test_registry_does_not_show_where_the_configuration_is(tmp_path, monkeypatch):
+    from openg2p_registry_core.services import g2p_activity_registry_service as registry_module
+
+    (tmp_path / "Work.json").write_text("{not json")
+    monkeypatch.setattr(registry_module, "load_config", lambda mnemonic: load_config(mnemonic, tmp_path))
+    # By name: a full run re-imports the errors module, so the class may not be this module's.
+    with pytest.raises(Exception) as info:
+        registry_module.G2PActivityRegistryService().domain_service("Work")
+    assert type(info.value).__name__ == "G2PRegistryException"
+    assert "Work.json is not valid JSON" in info.value.message and str(tmp_path) not in info.value.message
+
+
 # ---------------------------------------------------------------- precedence
 
 
@@ -271,3 +283,28 @@ def test_a_second_format_beside_dci(tmp_path):
     assert service.render_record("other", "state", {"context_id": "c1"}) == {"id": "c1"}
     # No dci template configured: the platform's generic DCI record.
     assert set(service.dci_state_record({"context_id": "c1"})) == {"subject_reference", "context", "state", "location"}
+
+
+# ------------------------------------------------------------ the activity's date
+
+
+def test_rules_see_when_the_activity_happened(tmp_path):
+    from datetime import datetime
+
+    from openg2p_registry_core.services.g2p_activity_domain_service import call_validate
+
+    rules = [{"id": "not_on_new_year", "applies_to": ["SOWN"],
+              "check": {"!=": [{"var": "occurred_on"}, "2020-01-01"]}, "message": "Sown on {{ occurred_on }}"}]
+    service = _service(tmp_path, rules=rules)
+    assert call_validate(service, "SOWN", {}, [], datetime(2020, 1, 1, 9)) == ["Sown on 2020-01-01"]
+    assert call_validate(service, "SOWN", {}, [], datetime(2021, 1, 1)) == []
+    assert service.validate("SOWN", {}, []) == []  # no date given: a rule on it does not apply
+
+    class Before(G2PActivityDomainService):
+        """An override written before validate took occurred_at."""
+
+        def validate(self, activity_type, payload, context_activities):
+            return list(super().validate(activity_type, payload, context_activities)) + ["code rule"]
+
+    older = _service(tmp_path, cls=Before, rules=rules)
+    assert call_validate(older, "SOWN", {}, [], datetime(2020, 1, 1)) == ["Sown on 2020-01-01", "code rule"]

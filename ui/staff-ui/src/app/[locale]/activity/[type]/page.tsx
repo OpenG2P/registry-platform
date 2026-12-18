@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { BreadcrumbBar } from '@/components/shared';
 import Can from '@/components/shared/Can';
+import { useRbac } from '@/context/RbacContext';
+import { usePathname, useRouter } from '@/i18n/navigation';
 import { ACTIVITY_ACTIONS } from '@/features/shared/permissions';
 import { useActivityRegisters, findRegister } from '@/features/activity/hooks/useActivityRegisters';
 import { useActivityTypes } from '@/features/activity/hooks/useActivityTypes';
@@ -23,15 +25,32 @@ const isTab = (value: string | null): value is Tab => !!value && (TABS as readon
 /** One activity register: its activities, contexts, work list, indicators and settings. */
 export default function ActivityRegisterPage() {
     const { type } = useParams<{ type: string }>();
-    const { registers, loading } = useActivityRegisters();
+    const { registers, loading, error } = useActivityRegisters();
     const register = findRegister(registers, type);
     const mnemonic = register?.register_mnemonic ?? '';
-    const { types, byType } = useActivityTypes(mnemonic);
+    const { types, byType, loading: typesLoading, error: typesError } = useActivityTypes(mnemonic);
+    const { can, loading: rbacLoading } = useRbac();
     const searchParams = useSearchParams();
-    const [tab, setTab] = useState<Tab>(() => {
+    const router = useRouter();
+    const pathname = usePathname();
+    const [tab, setTabState] = useState<Tab>(() => {
         const fromUrl = searchParams.get('tab');
         return isTab(fromUrl) ? fromUrl : 'activities';
     });
+    // An activity to open (?activity=<id>, or one a message names).
+    const [openActivityId, setOpenActivityId] = useState<string | undefined>(searchParams.get('activity') ?? undefined);
+    // The tab goes in the address, so a reload or the back button returns to it.
+    const setTab = (next: Tab) => {
+        setTabState(next);
+        const params = new URLSearchParams(searchParams.toString());
+        params.set('tab', next);
+        params.delete('activity');
+        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    };
+    const openActivity = (activityId: string) => {
+        setOpenActivityId(activityId);
+        if (tab !== 'activities') setTab('activities');
+    };
     // Recording from a registry record's profile (?tab=record&subject_internal_record_id=…).
     const subjectInternalRecordId = searchParams.get('subject_internal_record_id') ?? undefined;
     const subject: RecordSubject | undefined = subjectInternalRecordId
@@ -45,7 +64,14 @@ export default function ActivityRegisterPage() {
     const [refreshKey, setRefreshKey] = useState(0);
 
     if (loading) return <div className="p-8 text-sm opacity-70">Loading…</div>;
+    if (error) return <div className="p-8 text-sm text-toast-failed">Could not load the activity registers: {error}</div>;
     if (!register) return <div className="p-8 text-sm">No activity register named “{type}”.</div>;
+    const typesNote = typesLoading
+        ? <p className="text-sm opacity-70">Loading…</p>
+        : typesError
+            ? <p className="text-sm text-toast-failed">Could not load the activity types: {typesError}</p>
+            : types.length === 0 ? <p className="text-sm opacity-70">No activity types are set up for this register.</p> : null;
+    const notAllowed = (action: string) => !rbacLoading && !can(action);
 
     const tabs: { id: Tab; label: string; action?: string }[] = [
         { id: 'activities', label: 'Activities' },
@@ -82,21 +108,42 @@ export default function ActivityRegisterPage() {
             </nav>
 
             <main className="mx-7.5 mt-4">
-                {tab === 'activities' && <ActivityList registerMnemonic={mnemonic} types={types} byType={byType} refreshKey={refreshKey} />}
-                {tab === 'contexts' && <ContextList registerMnemonic={mnemonic} hasProjection={register.has_projection} />}
-                {tab === 'work' && <WorkList registerMnemonic={mnemonic} types={types} byType={byType} />}
-                {tab === 'summaries' && <Summaries registerMnemonic={mnemonic} />}
-                {tab === 'indicators' && <Indicators registerMnemonic={mnemonic} />}
-                {tab === 'record' && types.length > 0 && (
-                    <RecordActivity
+                {tab === 'activities' && (
+                    <ActivityList
                         registerMnemonic={mnemonic}
                         types={types}
-                        contextId={contextId}
-                        subject={subject}
-                        onRecorded={() => { setRefreshKey((k) => k + 1); setTab('activities'); }}
+                        byType={byType}
+                        refreshKey={refreshKey}
+                        initialSearch={searchParams.get('search') ?? undefined}
+                        openActivityId={openActivityId}
                     />
                 )}
-                {tab === 'admin' && <AdminPanel registerMnemonic={mnemonic} types={types} hasProjection={register.has_projection} />}
+                {tab === 'contexts' && <ContextList registerMnemonic={mnemonic} hasProjection={register.has_projection} />}
+                {tab === 'work' && <WorkList registerMnemonic={mnemonic} types={types} byType={byType} typesLoading={typesLoading} />}
+                {tab === 'summaries' && <Summaries registerMnemonic={mnemonic} />}
+                {tab === 'indicators' && <Indicators registerMnemonic={mnemonic} />}
+                {tab === 'record' && (notAllowed(ACTIVITY_ACTIONS.create)
+                    ? <p className="text-sm">You do not have permission to record activities.</p>
+                    : typesNote ?? (
+                        <Can action={ACTIVITY_ACTIONS.create}>
+                            <RecordActivity
+                                registerMnemonic={mnemonic}
+                                types={types}
+                                contextId={contextId}
+                                subject={subject}
+                                onRecorded={() => { setRefreshKey((k) => k + 1); setTab('activities'); }}
+                                onSomeRecorded={() => setRefreshKey((k) => k + 1)}
+                                onOpenActivity={openActivity}
+                            />
+                        </Can>
+                    ))}
+                {tab === 'admin' && (notAllowed(ACTIVITY_ACTIONS.configure)
+                    ? <p className="text-sm">You do not have permission to change these settings.</p>
+                    : (
+                        <Can action={ACTIVITY_ACTIONS.configure}>
+                            <AdminPanel registerMnemonic={mnemonic} types={types} hasProjection={register.has_projection} />
+                        </Can>
+                    ))}
             </main>
         </div>
     );

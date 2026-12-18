@@ -23,6 +23,10 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
     const [lockForm, setLockForm] = useState({ period_start: "", period_end: "", activity_type: "", reason: "" });
     const [unlocking, setUnlocking] = useState<PeriodLock | null>(null);
     const [resolutions, setResolutions] = useState<Record<string, string>>({});
+    // Closing a period and rebuilding are asked once more before they run.
+    const [confirming, setConfirming] = useState<"lock" | "rebuild" | null>(null);
+    const [busy, setBusy] = useState<"lock" | "rebuild" | null>(null);
+    const typeName = (code?: string | null) => (code ? types.find((t) => t.activity_type === code)?.display_name ?? code : "All types");
 
     const [reloadKey, setReloadKey] = useState(0);
     const load = () => setReloadKey((k) => k + 1);
@@ -43,6 +47,7 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
     }, [api, registerMnemonic, reloadKey]);
 
     const lock = async () => {
+        setBusy("lock");
         try {
             await api("lock_period", {
                 register_mnemonic: registerMnemonic,
@@ -56,6 +61,8 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
             load();
         } catch (error) {
             toast.error(errorMessage(error));
+        } finally {
+            setBusy(null);
         }
     };
 
@@ -75,11 +82,14 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
     };
 
     const rebuild = async () => {
+        setBusy("rebuild");
         try {
             const { data } = await api<{ contexts_rebuilt: number }>("rebuild_projections", { register_mnemonic: registerMnemonic });
             toast.success(`Rebuilt ${data.contexts_rebuilt} projections`);
         } catch (error) {
             toast.error(errorMessage(error));
+        } finally {
+            setBusy(null);
         }
     };
 
@@ -105,14 +115,16 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
                         <input className={inputClass} value={lockForm.reason} onChange={(e) => setLockForm({ ...lockForm, reason: e.target.value })} />
                     </label>
                     <button type="button" className="px-4 py-2 rounded-md bg-primary-first text-neutral-second text-sm disabled:opacity-50"
-                        disabled={!lockForm.period_start || !lockForm.period_end} onClick={lock}>Close period</button>
+                        disabled={!lockForm.period_start || !lockForm.period_end || lockForm.period_end < lockForm.period_start || !!busy}
+                        title={lockForm.period_end && lockForm.period_end < lockForm.period_start ? "“To” is before “From”" : undefined}
+                        onClick={() => setConfirming("lock")}>{busy === "lock" ? "Closing…" : "Close period"}</button>
                 </div>
                 <table className="w-full text-sm">
                     <tbody>
                         {locks.map((l) => (
                             <tr key={l.lock_id} className={`border-t border-secondary-second ${l.is_active ? "" : "opacity-50"}`}>
                                 <td className="py-2">{formatDate(l.period_start)} – {formatDate(l.period_end)}</td>
-                                <td className="py-2">{l.activity_type ?? "All types"}</td>
+                                <td className="py-2">{typeName(l.activity_type)}</td>
                                 <td className="py-2">{l.reason ?? ""}</td>
                                 <td className="py-2">{l.is_active ? `Closed by ${l.locked_by}` : `Reopened by ${l.reopened_by}: ${l.reopen_reason}`}</td>
                                 <td className="py-2 text-right">
@@ -154,7 +166,8 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
                 <section className="rounded-[10px] bg-neutral-second p-4 flex flex-col gap-3">
                     <h3 className="font-medium">Current-state projections</h3>
                     <p className="text-sm opacity-70">Recompute every context from its activities, e.g. after a projection fix. Activities are not changed.</p>
-                    <button type="button" className="self-start px-4 py-2 rounded-md border border-secondary-second text-sm" onClick={rebuild}>Rebuild projections</button>
+                    <button type="button" className="self-start px-4 py-2 rounded-md border border-secondary-second text-sm disabled:opacity-50"
+                        disabled={!!busy} onClick={() => setConfirming("rebuild")}>{busy === "rebuild" ? "Rebuilding…" : "Rebuild projections"}</button>
                 </section>
             )}
 
@@ -169,11 +182,33 @@ export default function AdminPanel({ registerMnemonic, types, hasProjection }: P
                         toast.success("Period reopened");
                         setUnlocking(null);
                         load();
+                        return true;
                     } catch (error) {
                         toast.error(errorMessage(error));
+                        return false;
                     }
                 }}
             />
+
+            {confirming && (
+                <div className="fixed inset-0 bg-neutral-first/50 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+                    <div className="w-full max-w-md bg-neutral-second rounded-[16px] shadow-lg p-6 flex flex-col gap-4">
+                        <h2 className="text-lg font-semibold">{confirming === "lock" ? "Close this period?" : "Rebuild the projections?"}</h2>
+                        <p className="text-sm opacity-80">
+                            {confirming === "lock"
+                                ? `${typeName(lockForm.activity_type || null)} dated ${formatDate(lockForm.period_start)} – ${formatDate(lockForm.period_end)} can then not be recorded or corrected until the period is reopened.`
+                                : "Every context's current state is worked out again from its activities. This can take a while on a large register."}
+                        </p>
+                        <div className="flex justify-end gap-3">
+                            <button type="button" className="px-4 py-2 rounded-md border border-secondary-second text-sm" onClick={() => setConfirming(null)}>Cancel</button>
+                            <button type="button" className="px-4 py-2 rounded-md bg-primary-first text-neutral-second text-sm"
+                                onClick={() => { const action = confirming; setConfirming(null); void (action === "lock" ? lock() : rebuild()); }}>
+                                {confirming === "lock" ? "Close period" : "Rebuild"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

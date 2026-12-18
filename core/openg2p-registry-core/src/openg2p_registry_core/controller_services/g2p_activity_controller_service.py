@@ -123,8 +123,13 @@ class G2PActivityControllerService(BaseService):
             total = (await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
             sort = pagination.sort_by if pagination and pagination.sort_by else "-last_occurred_at"
             column = projection.__table__.columns.get(sort.lstrip("-"))
-            if column is not None:
-                stmt = stmt.order_by(column.desc() if sort.startswith("-") else column.asc())
+            if column is None:
+                raise G2PRegistryException(
+                    code=G2PRegistryErrorCodes.REQUEST_VALIDATION_ERROR.value[1],
+                    message=f"Cannot sort by {sort.lstrip('-')}: it is not a projection column",
+                )
+            # Then the context id, so rows with the same date keep one order and pages never overlap.
+            stmt = stmt.order_by(column.desc() if sort.startswith("-") else column.asc(), projection.context_id)
             if pagination:
                 stmt = stmt.offset((pagination.current_page - 1) * pagination.page_size).limit(pagination.page_size)
             rows = [row.to_dict() for row in (await session.execute(stmt)).scalars()]

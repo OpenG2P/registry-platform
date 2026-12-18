@@ -2,12 +2,19 @@
 
 import { useState } from "react";
 import { useAggregates } from "../hooks/useAggregates";
-import type { ActivityAggregate } from "../types";
-import { formatDate, formatDateTime, humanize } from "../utils/labels";
+import { useActivityTypes } from "../hooks/useActivityTypes";
+import type { ActivityAggregate, JsonValue } from "../types";
+import { codeLabelFrom, formatDate, formatDateTime, humanize } from "../utils/labels";
 import { asGeoDimensions, formatLocation, locationTooltip } from "../utils/geo";
 import AggregateValues from "./AggregateValues";
 
 const inputClass = "border border-secondary-second rounded-md px-3 py-2 bg-neutral-second text-sm min-w-64";
+
+type CodeLabel = (code: JsonValue | undefined) => string | undefined;
+
+/** A period key by its parts' labels ("2019|SEASON_MEHER" → "2019 · Meher"). */
+const periodLabel = (key: string, codeLabel: CodeLabel) =>
+    key.split("|").map((part) => codeLabel(part) ?? part).join(" · ");
 
 /**
  * The register's per-subject summaries (e.g. a person's season totals): search
@@ -15,6 +22,8 @@ const inputClass = "border border-secondary-second rounded-md px-3 py-2 bg-neutr
  */
 export default function Summaries({ registerMnemonic }: { registerMnemonic: string }) {
     const { results, history, loading, error, search, loadHistory } = useAggregates(registerMnemonic);
+    const { types } = useActivityTypes(registerMnemonic);
+    const codeLabel = codeLabelFrom(types);
     const [subjectId, setSubjectId] = useState("");
     const [selected, setSelected] = useState<ActivityAggregate | null>(null);
 
@@ -40,6 +49,7 @@ export default function Summaries({ registerMnemonic }: { registerMnemonic: stri
             {results && (
                 <AggregateTable
                     rows={results}
+                    codeLabel={codeLabel}
                     empty="No summaries for this subject."
                     selectedId={selected?.aggregate_id}
                     onSelect={(a) => { setSelected(a); loadHistory(a); }}
@@ -48,9 +58,9 @@ export default function Summaries({ registerMnemonic }: { registerMnemonic: stri
             {selected && (
                 <section className="flex flex-col gap-2">
                     <h3 className="font-medium">
-                        {humanize(selected.aggregate_type)} · {selected.period_key} — over time
+                        {humanize(selected.aggregate_type)} · {periodLabel(selected.period_key, codeLabel)} — over time
                     </h3>
-                    {history ? <AggregateTable rows={history} empty="No history." /> : <p className="text-sm opacity-70">Loading…</p>}
+                    {history ? <AggregateTable rows={history} codeLabel={codeLabel} empty="No history." /> : <p className="text-sm opacity-70">Loading…</p>}
                 </section>
             )}
         </div>
@@ -59,12 +69,13 @@ export default function Summaries({ registerMnemonic }: { registerMnemonic: stri
 
 interface TableProps {
     rows: ActivityAggregate[];
+    codeLabel: CodeLabel;
     empty: string;
     selectedId?: string;
     onSelect?: (aggregate: ActivityAggregate) => void;
 }
 
-function AggregateTable({ rows, empty, selectedId, onSelect }: TableProps) {
+function AggregateTable({ rows, codeLabel, empty, selectedId, onSelect }: TableProps) {
     const showLocation = rows.some((a) => asGeoDimensions(a.geo_dimensions));
     const columnCount = showLocation ? 5 : 4;
     return (
@@ -89,7 +100,7 @@ function AggregateTable({ rows, empty, selectedId, onSelect }: TableProps) {
                         >
                             <td className="px-4 py-3 font-medium">{humanize(a.aggregate_type)}</td>
                             <td className="px-4 py-3 whitespace-nowrap">
-                                <div>{a.period_key}</div>
+                                <div>{periodLabel(a.period_key, codeLabel)}</div>
                                 {(a.period_start || a.period_end) && (
                                     <div className="text-xs opacity-60">{formatDate(a.period_start)} – {formatDate(a.period_end)}</div>
                                 )}
@@ -97,7 +108,7 @@ function AggregateTable({ rows, empty, selectedId, onSelect }: TableProps) {
                             {showLocation && (
                                 <td className="px-4 py-3" title={locationTooltip(a.geo_dimensions)}>{formatLocation(a.geo_dimensions)}</td>
                             )}
-                            <td className="px-4 py-3"><AggregateValues value={a.aggregate_value} /></td>
+                            <td className="px-4 py-3"><AggregateValues value={a.aggregate_value} codeLabel={codeLabel} /></td>
                             <td className="px-4 py-3 whitespace-nowrap">{formatDateTime(a.computed_at)}</td>
                         </tr>
                     ))}

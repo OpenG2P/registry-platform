@@ -121,6 +121,7 @@ class G2PActivityRuleService(BaseService):
 
         fields = activity_type_row.uniqueness_fields or []
         if fields:
+            _require_reserved_day_field(activity_type_row, fields)
             key = _uniqueness_key(fields, payload, occurred_at)
             for existing in same_type:
                 if _uniqueness_key(fields, existing.payload or {}, existing.occurred_at) == key:
@@ -186,6 +187,17 @@ def _day(value: Optional[datetime]) -> Optional[date]:
     if value.tzinfo is not None:
         value = value.astimezone(timezone.utc)
     return value.date()
+
+
+def _require_reserved_day_field(activity_type_row, fields: list) -> None:
+    """``occurred_on`` in uniqueness fields is the activity's day; a payload field of that name would be ignored."""
+    properties = (activity_type_row.payload_schema or {}).get("properties") or {}
+    if OCCURRED_ON in fields and OCCURRED_ON in properties:
+        _raise(
+            G2PRegistryErrorCodes.ACTIVITY_REGISTER_CONFIG_INVALID,
+            f"Activity type {activity_type_row.activity_type}: the uniqueness field {OCCURRED_ON} is the day the "
+            f"activity happened, but its payload schema also has a field {OCCURRED_ON}: rename that field",
+        )
 
 
 def _uniqueness_key(fields: list, payload: dict[str, Any], occurred_at: Optional[datetime]) -> tuple:

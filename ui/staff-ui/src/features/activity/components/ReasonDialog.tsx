@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Props {
     open: boolean;
@@ -10,20 +10,41 @@ interface Props {
     required?: boolean;
     danger?: boolean;
     onCancel: () => void;
-    onConfirm: (reason: string) => Promise<void> | void;
+    /** Return false when the action failed: the dialog then stays open with the reason as typed. */
+    onConfirm: (reason: string) => Promise<boolean | void> | boolean | void;
 }
 
 /** Asks for a reason before a correction, void, rejection or reopening. */
 export default function ReasonDialog({ open, title, description, confirmText, required = true, danger, onCancel, onConfirm }: Props) {
     const [reason, setReason] = useState("");
     const [busy, setBusy] = useState(false);
+
+    const cancel = () => {
+        if (busy) return;
+        setReason("");
+        onCancel();
+    };
+
+    // Esc cancels, as the Cancel button does.
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                event.stopPropagation();
+                cancel();
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    });
+
     if (!open) return null;
 
     const submit = async () => {
         setBusy(true);
         try {
-            await onConfirm(reason.trim());
-            setReason("");
+            const ok = await onConfirm(reason.trim());
+            if (ok !== false) setReason("");
         } finally {
             setBusy(false);
         }
@@ -46,7 +67,7 @@ export default function ReasonDialog({ open, title, description, confirmText, re
                     autoFocus
                 />
                 <div className="flex justify-end gap-3">
-                    <button type="button" className="px-4 py-2 rounded-md border border-secondary-second text-sm" onClick={onCancel} disabled={busy}>
+                    <button type="button" className="px-4 py-2 rounded-md border border-secondary-second text-sm" onClick={cancel} disabled={busy}>
                         Cancel
                     </button>
                     <button

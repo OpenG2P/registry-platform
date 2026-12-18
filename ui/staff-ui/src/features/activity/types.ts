@@ -71,12 +71,20 @@ export interface JsonSchema {
     minimum?: number;
     maximum?: number;
     exclusiveMinimum?: number;
+    exclusiveMaximum?: number;
     minLength?: number;
     maxLength?: number;
     pattern?: string;
     required?: string[];
     properties?: Record<string, JsonSchema>;
     items?: JsonSchema;
+    /** Set by the server (e.g. a computed yield): shown, not editable. */
+    readOnly?: boolean;
+    const?: string | number | boolean;
+    /** Conditional fields: `if` a field has a value, `then` more fields are required. */
+    if?: JsonSchema;
+    then?: JsonSchema;
+    allOf?: JsonSchema[];
 }
 
 export interface ActivityType {

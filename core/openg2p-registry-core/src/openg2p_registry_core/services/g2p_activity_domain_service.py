@@ -16,6 +16,8 @@ output records (``formats``: ``render_record``, used by ``dci_state_record``
 and ``dci_aggregate_record``).
 """
 
+import inspect
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Optional
@@ -32,6 +34,24 @@ from .g2p_activity_register_config import (
 from .g2p_activity_register_config import (
     render_record as _render_record,
 )
+
+
+# When the activity being validated happened. Set by the platform around ``validate``, so an
+# override written before ``validate`` took ``occurred_at`` still passes it on through ``super()``.
+_OCCURRED_AT: ContextVar[Optional[datetime]] = ContextVar("activity_occurred_at", default=None)
+
+
+def call_validate(domain, activity_type: str, payload: dict[str, Any], context_activities: list,
+                  occurred_at: Optional[datetime]) -> list[str]:
+    """Call a domain's ``validate`` with the activity's date, whether or not its override takes ``occurred_at``."""
+    token = _OCCURRED_AT.set(occurred_at)
+    try:
+        parameters = inspect.signature(domain.validate).parameters
+        if "occurred_at" in parameters or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+            return domain.validate(activity_type, payload, context_activities, occurred_at=occurred_at)
+        return domain.validate(activity_type, payload, context_activities)
+    finally:
+        _OCCURRED_AT.reset(token)
 
 
 @dataclass
@@ -163,16 +183,20 @@ class G2PActivityDomainService(BaseService):
         """Add derived values (e.g. yield per hectare) before validation."""
         return payload
 
-    def validate(self, activity_type: str, payload: dict[str, Any], context_activities: list) -> list[str]:
+    def validate(self, activity_type: str, payload: dict[str, Any], context_activities: list,
+                 occurred_at: Optional[datetime] = None) -> list[str]:
         """Plausibility rules against the context's latest activities. Return warnings; raise to block.
 
         The default evaluates the configuration's ``rules``: a failed ``warn``
         rule is a warning, a failed ``block`` rule rejects the activity
         (ACTIVITY_RULE_FAILED, every failed blocking rule's message). An
         override that adds code rules calls ``super().validate(...)`` to keep
-        the configured ones.
+        the configured ones. ``occurred_at`` is when the activity happened
+        (UTC); rules see it as ``occurred_at`` and ``occurred_on`` (ISO).
         """
-        outcomes = evaluate_rules(self.activity_config, activity_type, payload, context_activities)
+        if occurred_at is None:
+            occurred_at = _OCCURRED_AT.get()
+        outcomes = evaluate_rules(self.activity_config, activity_type, payload, context_activities, occurred_at)
         blocking = [outcome.message for outcome in outcomes if outcome.severity == "block"]
         if blocking:
             raise G2PRegistryException(

@@ -6,17 +6,19 @@ import { useRouter } from "@/i18n/navigation";
 import { errorMessage, useActivityApi } from "../hooks/useActivityApi";
 import type { ActivityType, PageInfo, WorkItem } from "../types";
 import { formatEc } from "../utils/ethiopianCalendar";
-import { formatDate } from "../utils/labels";
+import { contextKeyParts, contextTitle, formatDate } from "../utils/labels";
 import { DueBadge } from "./StatusBadges";
 
 interface Props {
     registerMnemonic: string;
     types: ActivityType[];
     byType: Record<string, ActivityType>;
+    /** The types are still loading: whether any has a due rule is not known yet. */
+    typesLoading?: boolean;
 }
 
 /** What is due or overdue, from the activity types' due rules (e.g. harvest 90–180 days after sowing). */
-export default function WorkList({ registerMnemonic, types, byType }: Props) {
+export default function WorkList({ registerMnemonic, types, byType, typesLoading }: Props) {
     const api = useActivityApi();
     const router = useRouter();
     const [items, setItems] = useState<WorkItem[]>([]);
@@ -48,6 +50,7 @@ export default function WorkList({ registerMnemonic, types, byType }: Props) {
 
     const selectClass = "border border-secondary-second rounded-md px-2 py-1.5 bg-neutral-second text-sm";
 
+    if (typesLoading) return <p className="text-sm opacity-70">Loading…</p>;
     if (!withRules.length) {
         return <p className="text-sm opacity-70">No activity type in this register has a due rule, so there is no work list.</p>;
     }
@@ -85,10 +88,11 @@ export default function WorkList({ registerMnemonic, types, byType }: Props) {
                             <tr
                                 key={`${item.context_id}-${item.activity_type}`}
                                 className="border-b border-secondary-second cursor-pointer hover:bg-secondary-first"
-                                onClick={() => router.push(`/activity/${registerMnemonic.toLowerCase()}/context/${item.context_id}`)}
+                                // Opens the context with the due activity's form ready to fill in.
+                                onClick={() => router.push(`/activity/${registerMnemonic.toLowerCase()}/context/${item.context_id}?record=${encodeURIComponent(item.activity_type)}`)}
                             >
                                 <td className="px-4 py-3 font-medium">{byType[item.activity_type]?.display_name ?? item.activity_type}</td>
-                                <td className="px-4 py-3">{item.context_key}</td>
+                                <td className="px-4 py-3">{contextTitle(contextKeyParts(item.context_key), types) || item.context_key}</td>
                                 <td className="px-4 py-3">{item.subject_id ?? "—"}</td>
                                 <td className="px-4 py-3 whitespace-nowrap">{byType[item.after_activity_type]?.display_name ?? item.after_activity_type} on {formatEc(item.after_occurred_at)}</td>
                                 <td className="px-4 py-3 whitespace-nowrap">{formatDate(item.due_from)} – {item.due_by ? formatDate(item.due_by) : "open"}</td>

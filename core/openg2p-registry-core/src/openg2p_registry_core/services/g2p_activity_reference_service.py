@@ -36,10 +36,13 @@ import importlib
 import logging
 import re
 import time
+import uuid
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Optional
 
 from openg2p_fastapi_common.service import BaseService
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from ..config import Settings
@@ -332,10 +335,16 @@ class G2PActivityReferenceService(BaseService):
 
         if kind == ReferenceKindEnum.ATTRIBUTE.value:
             found = await self._attribute_value_exists(session, rule.get("attribute"), value, versions)
+            if found is None:
+                return value, UNVERIFIED, f"'{value}' could not be checked: Master Data is unavailable"
             return value, (RESOLVED if found else UNRESOLVED), (None if found else f"'{value}' is not a known code")
 
         if kind == ReferenceKindEnum.GEO.value:
-            hierarchy = await self._geo(value, versions=versions)
+            try:
+                hierarchy = await self._geo(value, versions=versions)
+            except Exception as error:  # Master Data is down: unverified, not unknown
+                _logger.warning("Geo lookup failed for %s=%s: %s", field, value, error)
+                return value, UNVERIFIED, f"'{value}' could not be checked: Master Data is unavailable"
             if hierarchy is None:
                 return value, UNRESOLVED, f"'{value}' is not a known location"
             level = rule.get("level")
@@ -370,8 +379,11 @@ class G2PActivityReferenceService(BaseService):
 
     async def _attribute_value_exists(
         self, session, attribute_code: Optional[str], value: str, versions: Optional[CatalogueVersions] = None
-    ) -> bool:
-        """Is ``value`` an ACTIVE code of the list's version in effect? (New data: retired codes are not.)"""
+    ) -> Optional[bool]:
+        """Is ``value`` an ACTIVE code of the list's version in effect? (New data: retired codes are not.)
+
+        None when Master Data cannot answer: the code is unverified, not unknown.
+        """
         if not attribute_code:
             return False
         if master_data_read_mode() == "api":
@@ -379,6 +391,9 @@ class G2PActivityReferenceService(BaseService):
                 snapshot = await get_master_data_client().list_values(attribute_code)
             except MasterDataNotFound:  # no such list (or none published): not a known code
                 return False
+            except Exception as error:  # unreachable, timed out or failed, with nothing cached
+                _logger.warning("Code list %s could not be read: %s", attribute_code, error)
+                return None
             if versions is not None:
                 versions.list(attribute_code, snapshot.version_no)
             return value in snapshot.codes()
@@ -493,12 +508,15 @@ class G2PActivityReferenceService(BaseService):
             )
         ).scalar()
         if row is None:
-            session.add(
-                G2PActivityTemporaryReference(
-                    register_id=register_id, reference_field=field, temporary_id=temporary_id
+            # Two syncs may bring the same new temporary ID at once: the later one keeps the first's row.
+            await session.execute(
+                insert(G2PActivityTemporaryReference)
+                .values(
+                    temporary_reference_id=str(uuid.uuid4()), register_id=register_id, reference_field=field,
+                    temporary_id=temporary_id, first_seen_at=datetime.utcnow(),
                 )
+                .on_conflict_do_nothing(constraint="uq_activity_temporary_reference")
             )
-            await session.flush()
             return None
         return row.resolved_id
 

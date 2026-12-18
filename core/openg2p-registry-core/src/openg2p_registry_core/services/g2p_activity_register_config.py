@@ -51,6 +51,7 @@ each new or corrected activity of the types in ``applies_to`` (all types when
 empty) against::
 
     {"activity_type": "SOWN", "payload": {...},
+     "occurred_at": "2026-07-01T00:00:00", "occurred_on": "2026-07-01",  // when it happened (UTC)
      "latest": {"PLANNED": {...}, "SOWN": {...}}}   // the context's latest ACTIVE activity per type
 
 ``when`` (optional) says whether the rule applies; ``check`` must hold. A rule
@@ -63,6 +64,7 @@ string over the same data) as a warning (``warn``) or rejects the activity
 import importlib
 import json
 import logging
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Optional
@@ -330,15 +332,21 @@ def activity_values(activity: Any) -> dict[str, Any]:
     return json_logic.json_value(values)
 
 
-def rule_data(activity_type: str, payload: dict[str, Any], context_activities: list) -> dict[str, Any]:
+def rule_data(activity_type: str, payload: dict[str, Any], context_activities: list,
+              occurred_at: Optional[datetime] = None) -> dict[str, Any]:
     latest: dict[str, Any] = {}
     for activity in context_activities:  # oldest first: the last of a type wins
         latest[activity.activity_type] = activity
-    return {
+    data = {
         "activity_type": activity_type,
         "payload": json_logic.json_value(dict(payload or {})),
         "latest": {kind: activity_values(activity) for kind, activity in latest.items()},
     }
+    if occurred_at is not None:
+        # When this activity happened, to compare with the context's other activities' dates.
+        data["occurred_at"] = json_logic.json_value(occurred_at)
+        data["occurred_on"] = json_logic.json_value(occurred_at.date())
+    return data
 
 
 class RuleOutcome(BaseModel):
@@ -348,12 +356,12 @@ class RuleOutcome(BaseModel):
 
 
 def evaluate_rules(config: ActivityRegisterConfig, activity_type: str, payload: dict[str, Any],
-                   context_activities: list) -> list[RuleOutcome]:
+                   context_activities: list, occurred_at: Optional[datetime] = None) -> list[RuleOutcome]:
     """The configured rules this activity fails, in configuration order."""
     rules = [rule for rule in config.rules if not rule.applies_to or activity_type in rule.applies_to]
     if not rules:
         return []
-    data = rule_data(activity_type, payload, context_activities)
+    data = rule_data(activity_type, payload, context_activities, occurred_at)
     failed: list[RuleOutcome] = []
     for rule in rules:
         if rule.when is not None:

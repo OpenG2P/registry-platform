@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "react-toastify";
 import { Link } from "@/i18n/navigation";
 import Can from "@/components/shared/Can";
 import { ACTIVITY_ACTIONS } from "@/features/shared/permissions";
+import { errorMessage, useActivityApi } from "../hooks/useActivityApi";
 import { useActivityTypes } from "../hooks/useActivityTypes";
 import type { Activity, ActivityRegister, ActivityType, SubjectActivities } from "../types";
 import { formatEc } from "../utils/ethiopianCalendar";
 import { asGeoDimensions, formatLocation, locationTooltip } from "../utils/geo";
-import { activityRegisterPath, displayValue, fieldLabel, humanize, registerLabel } from "../utils/labels";
+import { activityRegisterPath, codeLabelFrom, displayValue, fieldLabel, humanize, registerLabel } from "../utils/labels";
 import ActivityDetail from "./ActivityDetail";
 import AggregateValues from "./AggregateValues";
-import { StatusBadge, VerificationBadge } from "./StatusBadges";
+import { StatusBadge, VerificationBadge, isInactive } from "./StatusBadges";
 
 /** The registry record whose profile this is. */
 export interface ProfileSubject {
@@ -96,8 +98,21 @@ interface GroupProps {
 }
 
 function RegisterGroup({ group, register, subject, onChanged }: GroupProps) {
-    const { byType } = useActivityTypes(group.register_mnemonic);
+    const api = useActivityApi();
+    const { types, byType } = useActivityTypes(group.register_mnemonic);
+    const codeLabel = codeLabelFrom(types);
     const [selected, setSelected] = useState<Activity | null>(null);
+    // The earlier or later version of an activity (a correction chain), from this list or the server.
+    const openActivity = async (activityId: string) => {
+        const here = group.activities.find((a) => a.activity_id === activityId);
+        if (here) { setSelected(here); return; }
+        try {
+            const { data } = await api<Activity>("get_activity", { register_mnemonic: group.register_mnemonic, activity_id: activityId });
+            setSelected(data);
+        } catch (error) {
+            toast.error(errorMessage(error));
+        }
+    };
     const title = registerLabel(register ?? group);
     const description = register?.register_description ?? group.register_description;
 
@@ -112,7 +127,8 @@ function RegisterGroup({ group, register, subject, onChanged }: GroupProps) {
             </header>
 
             {group.activities.length > 0 && (
-                <ActivityTimeline activities={group.activities} byType={byType} subject={subject} onSelect={setSelected} />
+                <ActivityTimeline activities={group.activities} byType={byType} subject={subject} onSelect={setSelected}
+                    summary={register?.ui_hints?.summary_fields} />
             )}
 
             {group.aggregates.length > 0 && (
@@ -122,14 +138,14 @@ function RegisterGroup({ group, register, subject, onChanged }: GroupProps) {
                         {group.aggregates.map((a) => (
                             <li key={a.aggregate_id} className="rounded-md bg-secondary-first px-3 py-2 flex flex-wrap gap-x-4 gap-y-1">
                                 <span className="font-medium">{humanize(a.aggregate_type)}</span>
-                                <span className="opacity-70">{a.period_key}</span>
+                                <span className="opacity-70">{a.period_key.split("|").map((part) => codeLabel(part) ?? part).join(" · ")}</span>
                                 {asGeoDimensions(a.geo_dimensions) && (
                                     <span className="opacity-70" title={locationTooltip(a.geo_dimensions)}>{formatLocation(a.geo_dimensions)}</span>
                                 )}
                                 {a.subject_internal_record_id && a.subject_internal_record_id !== subject.internalRecordId && (
                                     <span className="opacity-70">{a.subject_id}</span>
                                 )}
-                                <AggregateValues value={a.aggregate_value} />
+                                <AggregateValues value={a.aggregate_value} codeLabel={codeLabel} />
                             </li>
                         ))}
                     </ul>
@@ -138,11 +154,15 @@ function RegisterGroup({ group, register, subject, onChanged }: GroupProps) {
 
             {selected && (
                 <ActivityDetail
+                    // A new drawer per activity: its correction form starts from that activity's values.
+                    key={selected.activity_id}
                     registerMnemonic={group.register_mnemonic}
                     activity={selected}
                     type={byType[selected.activity_type]}
+                    types={types}
                     onClose={() => setSelected(null)}
                     onChanged={() => { setSelected(null); onChanged(); }}
+                    onOpenActivity={(id) => { void openActivity(id); }}
                 />
             )}
         </section>
@@ -154,11 +174,13 @@ interface TimelineProps {
     byType: Record<string, ActivityType>;
     subject: ProfileSubject;
     onSelect: (activity: Activity) => void;
+    /** The register's summary fields, when it sets them. */
+    summary?: string[];
 }
 
-/** Key payload values: the first few filled fields, in the form's order. */
-function summaryFields(activity: Activity, type?: ActivityType): string[] {
-    const order = Object.keys(type?.payload_schema?.properties ?? activity.payload ?? {});
+/** Key payload values: the register's summary fields, else the first few filled fields, in the form's order. */
+function summaryFields(activity: Activity, type?: ActivityType, summary?: string[]): string[] {
+    const order = summary?.length ? summary : Object.keys(type?.payload_schema?.properties ?? activity.payload ?? {});
     return order
         .filter((f) => {
             const v = activity.payload?.[f];
@@ -167,7 +189,7 @@ function summaryFields(activity: Activity, type?: ActivityType): string[] {
         .slice(0, MAX_SUMMARY_FIELDS);
 }
 
-function ActivityTimeline({ activities, byType, subject, onSelect }: TimelineProps) {
+function ActivityTimeline({ activities, byType, subject, onSelect, summary }: TimelineProps) {
     const showAbout = activities.some((a) => a.subject_internal_record_id && a.subject_internal_record_id !== subject.internalRecordId);
     return (
         <div className="overflow-x-auto">
@@ -187,7 +209,7 @@ function ActivityTimeline({ activities, byType, subject, onSelect }: TimelinePro
                         return (
                             <tr
                                 key={a.activity_id}
-                                className={`border-b border-secondary-second cursor-pointer hover:bg-secondary-first ${a.status !== "ACTIVE" ? "opacity-60" : ""}`}
+                                className={`border-b border-secondary-second cursor-pointer hover:bg-secondary-first ${isInactive(a) ? "opacity-60" : ""}`}
                                 onClick={() => onSelect(a)}
                             >
                                 <td className="py-2 pr-4 font-medium">{type?.display_name ?? humanize(a.activity_type)}</td>
@@ -200,7 +222,7 @@ function ActivityTimeline({ activities, byType, subject, onSelect }: TimelinePro
                                     </td>
                                 )}
                                 <td className="py-2 pr-4">
-                                    {summaryFields(a, type).map((f) => (
+                                    {summaryFields(a, type, summary).map((f) => (
                                         <span key={f} className="mr-3 whitespace-nowrap">
                                             <span className="opacity-60">{fieldLabel(type, f)}:</span> {displayValue(type, f, a.payload[f], a.display)}
                                         </span>
@@ -209,7 +231,7 @@ function ActivityTimeline({ activities, byType, subject, onSelect }: TimelinePro
                                 <td className="py-2">
                                     <div className="flex flex-wrap gap-1">
                                         <StatusBadge status={a.status} />
-                                        <VerificationBadge status={a.verification_status} />
+                                        <VerificationBadge status={a.verification_status} current={a.status === "ACTIVE"} />
                                     </div>
                                 </td>
                             </tr>

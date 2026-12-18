@@ -109,9 +109,16 @@ class G2PActivityIndicatorService(BaseService):
                 group_by += self._group_columns(projection, name)
 
             stmt = select(*group_by, _AGGREGATES[fn](measure_column).label("value"))
-            for name, value in {**(definition.get("filters") or {}), **(filters or {})}.items():
-                column = self._geo(projection, name, "code") if name.startswith(GEO_PREFIX) else self._column(projection, name)
-                stmt = stmt.where(column.in_(value) if isinstance(value, list) else column == value)
+            # A replaced context (e.g. a crop season whose crop was changed) counts once, as its replacement.
+            stmt = stmt.where(projection.__table__.c.replaced_by_context_id.is_(None))
+            # The definition's filters always hold; a request's filters narrow them further, never replace them.
+            for filter_set in (definition.get("filters") or {}, filters or {}):
+                for name, value in filter_set.items():
+                    column = (
+                        self._geo(projection, name, "code") if name.startswith(GEO_PREFIX)
+                        else self._column(projection, name)
+                    )
+                    stmt = stmt.where(column.in_(value) if isinstance(value, list) else column == value)
             if data_policies:
                 from iam_core.helpers.data_policy_helper import DataPolicyHelper
 

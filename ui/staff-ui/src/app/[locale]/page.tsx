@@ -150,9 +150,9 @@ export default function Home() {
         const basePath = getCardPath(activeStatsCard, register);
         if (!basePath) return;
 
-        // An activity register page has no record search; open it as is.
+        // An activity register searches its activities (by farmer, plot and similar keys).
         if (basePath.startsWith(activityRegisterPath(''))) {
-            router.push(basePath);
+            router.push(searchValue ? `${basePath}?tab=activities&search=${encodeURIComponent(searchValue)}` : basePath);
             return;
         }
 

@@ -179,7 +179,8 @@ export const NumberInputWidget = ({ config }: NumberInputWidgetProps) => {
           </div>
         )}
         <div className="flex-1">
-          <div className={`text-base owt-text font-medium ${textAlignClass}`} title={String(display ?? '')}>
+          {/* Read-only values line up with the other values: textAlign applies to the input only. */}
+          <div className="text-base owt-text font-medium" title={String(display ?? '')}>
             {display}
           </div>
           

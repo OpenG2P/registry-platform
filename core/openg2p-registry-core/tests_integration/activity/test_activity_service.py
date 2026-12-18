@@ -402,7 +402,8 @@ async def test_rejected_correction_restores_the_original(service, activity_types
 
     rejected = await service.verify(REG, correction.activity_id, "sup1", remarks="area not re-measured", approve=False)
     assert (rejected.status, rejected.verification_status) == ("VOIDED", "REJECTED")
-    assert rejected.status_reason == "Correction rejected: area not re-measured"
+    # The rejection's remark, then why the correction was made.
+    assert rejected.status_reason == "Correction rejected: area not re-measured. Corrected because: area re-measured"
     restored = await service.get(REG, original.activity_id)
     assert (restored.status, restored.verification_status) == ("ACTIVE", "VERIFIED")
     assert restored.superseded_by_activity_id is None and correction.activity_id in restored.status_reason

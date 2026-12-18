@@ -2,6 +2,7 @@
 
 import type { ActivityType, JsonSchema, JsonValue, ReferenceRule } from "../types";
 import { isGeoRule } from "../utils/geo";
+import { conditionalFields } from "../utils/validation";
 import EthiopianDateInput from "./EthiopianDateInput";
 import GeoPicker from "./GeoPicker";
 
@@ -11,6 +12,7 @@ interface Props {
     onChange: (value: Record<string, JsonValue>) => void;
     /** Fields fixed by the context (e.g. plot, season, crop) — shown read-only. */
     lockedFields?: string[];
+    /** Problems to show under a field (list rows as "field.index.column"). */
     errors?: Record<string, string>;
 }
 
@@ -31,12 +33,15 @@ function isType(schema: JsonSchema, name: string) {
  * (reference rules of kind ATTRIBUTE) become selects using the options the
  * API returns with the type; location fields (reference rules of kind GEO)
  * become a cascading Master Data picker; date fields listed in
- * ethiopian_date_fields get an Ethiopian-calendar picker.
+ * ethiopian_date_fields get an Ethiopian-calendar picker. A field the server
+ * computes (readOnly) is shown but not editable; a conditional field (if/then)
+ * shows, and is required, only while its condition holds.
  */
 export default function SchemaForm({ type, value, onChange, lockedFields = [], errors = {} }: Props) {
     const schema = type.payload_schema ?? { properties: {} };
-    const required = new Set(schema.required ?? []);
-    const properties = Object.entries(schema.properties ?? {});
+    const conditional = conditionalFields(type, value);
+    const required = new Set([...(schema.required ?? []), ...conditional.required]);
+    const properties = Object.entries(schema.properties ?? {}).filter(([field]) => !conditional.hidden.has(field));
 
     const set = (field: string, fieldValue: JsonValue | undefined) => {
         const next = { ...value };
@@ -52,7 +57,8 @@ export default function SchemaForm({ type, value, onChange, lockedFields = [], e
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
             {properties.map(([field, fieldSchema]) => {
                 const options = type.reference_options?.[field];
-                const locked = lockedFields.includes(field);
+                const computed = !!fieldSchema.readOnly;
+                const locked = lockedFields.includes(field) || computed;
                 const label = fieldSchema.title || field;
                 const rule = type.reference_rules?.[field];
                 const geoRule = isGeoRule(rule) && !isType(fieldSchema, "array") ? rule : undefined;
@@ -61,7 +67,8 @@ export default function SchemaForm({ type, value, onChange, lockedFields = [], e
                     <div key={field} className={`flex flex-col gap-1 ${wide ? "md:col-span-2" : ""}`}>
                         <label htmlFor={`f-${field}`} className="text-sm font-medium">
                             {label}
-                            {required.has(field) && <span className="text-toast-failed"> *</span>}
+                            {required.has(field) && !computed && <span className="text-toast-failed"> *</span>}
+                            {computed && <span className="font-normal opacity-60"> (worked out when saved)</span>}
                         </label>
                         <Field
                             id={`f-${field}`}
@@ -76,8 +83,9 @@ export default function SchemaForm({ type, value, onChange, lockedFields = [], e
                             nestedOptions={type.reference_options}
                             geoRule={geoRule}
                             referenceRules={type.reference_rules}
+                            errors={errors}
                         />
-                        {errors[field] && <span className="text-xs text-toast-failed">{errors[field]}</span>}
+                        {errors[field] && <span className="text-xs text-toast-failed">{label} {errors[field]}</span>}
                     </div>
                 );
             })}
@@ -100,9 +108,11 @@ interface FieldProps {
     geoRule?: ReferenceRule;
     /** The type's reference rules, for fields inside list rows ("list_field.row_field"). */
     referenceRules?: Record<string, ReferenceRule> | null;
+    /** The form's field errors, for list rows ("field.index.column"). */
+    errors?: Record<string, string>;
 }
 
-function Field({ id, field, schema, options, nestedOptions, ethiopian, value, disabled, required, onChange, geoRule, referenceRules }: FieldProps) {
+function Field({ id, field, schema, options, nestedOptions, ethiopian, value, disabled, required, onChange, geoRule, referenceRules, errors }: FieldProps) {
     const enumOptions = options ?? schema.enum?.map((v) => ({ code: String(v), label: String(v) }));
 
     if (geoRule) {
@@ -131,6 +141,7 @@ function Field({ id, field, schema, options, nestedOptions, ethiopian, value, di
                     nestedOptions={nestedOptions}
                     referenceRules={referenceRules}
                     parentField={field}
+                    errors={errors}
                 />
             );
         }
@@ -199,7 +210,7 @@ function Field({ id, field, schema, options, nestedOptions, ethiopian, value, di
                 id={id}
                 type="number"
                 step={isType(schema, "integer") ? 1 : "any"}
-                min={schema.minimum ?? schema.exclusiveMinimum}
+                min={schema.minimum}
                 max={schema.maximum}
                 className={inputClass}
                 disabled={disabled}
@@ -230,7 +241,7 @@ function Field({ id, field, schema, options, nestedOptions, ethiopian, value, di
 }
 
 function ObjectList({
-    id, itemSchema, rows, onChange, disabled, nestedOptions, referenceRules, parentField,
+    id, itemSchema, rows, onChange, disabled, nestedOptions, referenceRules, parentField, errors = {},
 }: {
     id: string;
     itemSchema: JsonSchema;
@@ -240,6 +251,7 @@ function ObjectList({
     nestedOptions?: Record<string, { code: string; label: string }[]>;
     referenceRules?: Record<string, ReferenceRule> | null;
     parentField: string;
+    errors?: Record<string, string>;
 }) {
     const columns = Object.entries(itemSchema.properties ?? {});
     const requiredColumns = new Set(itemSchema.required ?? []);
@@ -278,6 +290,9 @@ function ObjectList({
                                     geoRule={geoRule}
                                     onChange={(v) => update(index, key, v)}
                                 />
+                                {errors[`${parentField}.${index}.${key}`] && (
+                                    <span className="text-xs text-toast-failed">{colSchema.title || key} {errors[`${parentField}.${index}.${key}`]}</span>
+                                )}
                             </div>
                         );
                     })}

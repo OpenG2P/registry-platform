@@ -26,6 +26,14 @@ export interface StackedCardProps {
     onSelectChange?: (selected: boolean) => void;
 }
 
+// Literal class names, so Tailwind keeps them: as many columns as the card has, with no empty column on the right.
+const XL_GRID_COLS: Record<number, string> = {
+    1: 'xl:grid-cols-1',
+    2: 'xl:grid-cols-2',
+    3: 'xl:grid-cols-3',
+    4: 'xl:grid-cols-4',
+};
+
 export default function StackedCard({
     title,
     columns,
@@ -63,7 +71,11 @@ export default function StackedCard({
                 </h3>
             </div>
 
-            <div className="grid grid-cols-1 items-stretch gap-4 text-[16px] text-neutral-first/50 sm:grid-cols-2 sm:gap-6 xl:grid-cols-4">
+            <div
+                className={`grid grid-cols-1 items-stretch gap-4 text-[16px] text-neutral-first/50 sm:grid-cols-2 sm:gap-6 ${
+                    XL_GRID_COLS[Math.min(Math.max(columns.length, 1), 4)]
+                }`}
+            >
                 {columns.map((column, index) => (
                     <div key={index} className="flex h-full min-h-0 min-w-0 flex-col">
                         <div
@@ -80,6 +92,7 @@ export default function StackedCard({
                                         label={field.label}
                                         value={field.value}
                                         valueClassName={field.valueClassName}
+                                        wrap
                                     />
                                 ))}
                         </div>

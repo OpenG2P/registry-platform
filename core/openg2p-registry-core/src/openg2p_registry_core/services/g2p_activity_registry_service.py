@@ -2,6 +2,7 @@
 
 import importlib
 import logging
+import re
 from dataclasses import dataclass
 from typing import Optional
 
@@ -79,8 +80,10 @@ class G2PActivityRegistryService(BaseService):
             except ActivityRegisterConfigError as error:
                 # Not cached: every use of the register reports it until the file is fixed.
                 _logger.error("%s", error)
+                # Callers see the file's name and what is wrong with it, not where it is on the server.
+                message = re.sub(r"(?:/[^/\s:]+)+/([^/\s:]+\.json)", r"\1", str(error))
                 raise G2PRegistryException(
-                    code=G2PRegistryErrorCodes.ACTIVITY_REGISTER_CONFIG_INVALID.value[1], message=str(error)
+                    code=G2PRegistryErrorCodes.ACTIVITY_REGISTER_CONFIG_INVALID.value[1], message=message
                 ) from error
             self._domain_services[mnemonic] = service
         return self._domain_services[mnemonic]
@@ -115,22 +118,28 @@ class G2PActivityRegistryService(BaseService):
             ).scalars()
         )
 
-    async def get_activity_type(self, session, register_id: str, activity_type: str) -> G2PActivityType:
-        row = (
+    async def get_activity_type(self, session, register_id: str, activity_type: str,
+                                include_inactive: bool = False) -> G2PActivityType:
+        rows = (
             await session.execute(
                 select(G2PActivityType).where(
                     G2PActivityType.register_id == register_id,
                     G2PActivityType.activity_type == activity_type,
-                    G2PActivityType.is_active.is_(True),
                 )
             )
-        ).scalar()
-        if row is None:
-            raise G2PRegistryException(
-                code=G2PRegistryErrorCodes.ACTIVITY_TYPE_NOT_FOUND.value[1],
-                message=f"Unknown activity type '{activity_type}'",
-            )
-        return row
+        ).scalars().all()
+        active = [row for row in rows if row.is_active]
+        if active:
+            return active[0]
+        if rows and include_inactive:
+            return rows[0]
+        raise G2PRegistryException(
+            code=G2PRegistryErrorCodes.ACTIVITY_TYPE_NOT_FOUND.value[1],
+            message=(
+                f"Activity type '{activity_type}' is inactive: activate it to record or correct this type"
+                if rows else f"Unknown activity type '{activity_type}'"
+            ),
+        )
 
     async def activity_type_names(self, session, register_id: str) -> dict[str, str]:
         """Display name per activity type of the register (inactive ones too), for messages."""
