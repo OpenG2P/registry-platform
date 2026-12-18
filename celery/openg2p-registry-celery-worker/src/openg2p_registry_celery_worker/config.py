@@ -72,6 +72,7 @@ class Settings(ExtSettings):
 
     functional_id_generation_url: str = "http://functional-id-generation-service-url/v1"
     id_generation_allocation_path: str = "/idgenerator/{id_type}/id"
+    id_generation_allocation_batch_path: str = "/idgenerator/{id_type}/ids"
     id_generation_updation_path: str = ""
 
     # Import File Configuration
