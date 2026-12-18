@@ -3,6 +3,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, date
+from decimal import Decimal
 from typing import Optional, List, Dict, Any, Tuple
 
 from openg2p_registry_core.errors import G2PRegistryErrorCodes, G2PRegistryException
@@ -16,6 +17,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from openg2p_registry_core.services import G2PRegisterService
 from openg2p_registry_core.helpers import TemplateHelper
+from openg2p_registry_core.helpers.template_helper import decimal_to_json_number
 from openg2p_registry_core.models import G2PRegisterDefinition, DataModel, OutgoingTemplate, G2PRegistryDocument
 from openg2p_registry_core.models import ActivityStatusEnum, ActivityVerificationStatusEnum, RegisterPurposeEnum
 from openg2p_registry_core.models import G2PActivityAggregate, G2PActivityContext
@@ -194,7 +196,7 @@ class G2PDciService(BaseService):
             # records) is filtered to the consented scopes' fields, then rendered.
             # The consent-subject checks above ran on the unfiltered records.
             if aggregate_records is not None:
-                reg_records = aggregate_records  # filtered before the register shaped them
+                reg_records = [_json_ready(record) for record in aggregate_records]  # filtered before the register shaped them
             else:
                 nested_keys = await self.data_scopes.nested_keys() if allowed is not None and not is_activity else {}
                 reg_records = [
@@ -296,7 +298,7 @@ class G2PDciService(BaseService):
             ).scalars().all()
         results = []
         for row in rows:
-            record = {key: _plain(value) for key, value in row.to_dict().items() if key != "search_text"}
+            record = {key: _json_ready(value) for key, value in row.to_dict().items() if key != "search_text"}
             record["occurred_on_ec"] = format_ethiopian_date(row.occurred_at.date())
             results.append(_ActivityRecord(record))
         return results, total_count
@@ -529,7 +531,7 @@ class G2PDciService(BaseService):
 
         reg_record: Dict[str, Any] = template_helper.render_with_template(
             document_store_id=template_store_id,
-            data=search_result_dict,
+            data=_json_ready(search_result_dict),
             expand_data=False,
             bucket=bucket or DocumentBucket.TEMPLATES,
         )
@@ -681,7 +683,7 @@ def _as_jsonb(value):
         return {op: _as_jsonb(v) for op, v in value.items()}
     if isinstance(value, list):
         return [_as_jsonb(v) for v in value]
-    return cast(literal(json.dumps(value)), JSONB)
+    return cast(literal(json.dumps(_plain(value))), JSONB)
 
 
 def _filter_flat(record: Dict[str, Any], allowed: Optional[AllowedFields], target: str) -> Dict[str, Any]:
@@ -698,12 +700,10 @@ def _json_ready(value):
 
 def _plain(value):
     """JSON-ready value for template rendering (Numeric columns come back as Decimal)."""
-    from decimal import Decimal
-
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, Decimal):
-        return float(value)
+        return decimal_to_json_number(value)
     return value
 
 
