@@ -11,28 +11,12 @@ _CORE_SRC = Path(__file__).resolve().parents[1] / "src" / "openg2p_registry_core
 _SERVICE_PATH = _CORE_SRC / "services" / "g2p_intake_register_section_map_service.py"
 
 
-# Stub modules live in sys.modules only while the service file is loaded, then
-# the previous entries come back. Left in place (or written onto the real
-# packages) they leak into every test module collected afterwards.
-_SAVED_MODULES: dict = {}
-
-
 def _ensure_pkg(name: str) -> ModuleType:
-    if name not in _SAVED_MODULES:
-        _SAVED_MODULES[name] = sys.modules.get(name)
+    if name not in sys.modules:
         mod = ModuleType(name)
         mod.__path__ = []  # type: ignore[attr-defined]
         sys.modules[name] = mod
     return sys.modules[name]
-
-
-def _restore_modules() -> None:
-    for name, previous in _SAVED_MODULES.items():
-        if previous is None:
-            sys.modules.pop(name, None)
-        else:
-            sys.modules[name] = previous
-    _SAVED_MODULES.clear()
 
 
 def _load_map_service_module():
@@ -65,13 +49,9 @@ def _load_map_service_module():
         _SERVICE_PATH,
     )
     module = importlib.util.module_from_spec(spec)
-    _SAVED_MODULES.setdefault(spec.name, sys.modules.get(spec.name))
     sys.modules[spec.name] = module
     assert spec.loader is not None
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        _restore_modules()
+    spec.loader.exec_module(module)
     return module
 
 

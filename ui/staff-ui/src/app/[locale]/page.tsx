@@ -26,14 +26,6 @@ import {
 } from '@/features/shared/permissions';
 import { TASK_ARTIFACT_FILTER_OPTIONS } from '@/features/approval/constants';
 import Can from '@/components/shared/Can';
-import { useRbac } from '@/context/RbacContext';
-import { ACTIVITY_ACTIONS } from '@/features/shared/permissions';
-import { useActivityRegisters } from '@/features/activity/hooks/useActivityRegisters';
-import { activityRegisterPath, registerLabel } from '@/features/activity/utils/labels';
-
-// Activity registers share the Registers dropdown with record registers; their
-// option values carry this prefix so a search opens the activity register page.
-const ACTIVITY_OPTION_PREFIX = 'activity:';
 
 
 type ActiveStatsCard =
@@ -69,24 +61,12 @@ export default function Home() {
 
 
     const { registers } = useRegister();
-    const { can } = useRbac();
-    const { registers: activityRegisters } = useActivityRegisters(can(ACTIVITY_ACTIONS.view));
 
     const registerList =
         registers.map(r => ({
             value: r.register_mnemonic.toLowerCase(),
             label: t(r.register_subject),
         }));
-
-    // The Registers card lists activity registers too, after the record
-    // registers; intake forms apply to record registers only.
-    const registerCardList = [
-        ...registerList,
-        ...activityRegisters.map(r => ({
-            value: `${ACTIVITY_OPTION_PREFIX}${r.register_mnemonic.toLowerCase()}`,
-            label: `${registerLabel(r)} (${t('activity')})`,
-        })),
-    ];
 
     const taskArtifactOptions = TASK_ARTIFACT_FILTER_OPTIONS.map((opt) => ({
         value: opt.value,
@@ -109,21 +89,12 @@ export default function Home() {
         register?: string,
     ): string | null => {
         if (card === 'registers' || card === 'form-submissions') {
-            // The Registers card also lists activity registers; form
-            // submissions apply to record registers only.
-            const options = card === 'registers' ? registerCardList : registerList;
-            const isOption = (v?: string) =>
-                !!v && v !== 'select' && options.some(o => o.value === v);
             const selected =
-                (isOption(register) && register)
-                || (isOption(selectedRegister) && selectedRegister)
-                || options[0]?.value;
+                (register && register !== 'select' && register)
+                || (selectedRegister !== 'select' && selectedRegister)
+                || registerList[0]?.value;
 
             if (!selected) return null;
-
-            if (selected.startsWith(ACTIVITY_OPTION_PREFIX)) {
-                return activityRegisterPath(selected.slice(ACTIVITY_OPTION_PREFIX.length));
-            }
 
             return card === 'registers'
                 ? `/register/${selected}`
@@ -149,12 +120,6 @@ export default function Home() {
         const searchValue = value.trim();
         const basePath = getCardPath(activeStatsCard, register);
         if (!basePath) return;
-
-        // An activity register page has no record search; open it as is.
-        if (basePath.startsWith(activityRegisterPath(''))) {
-            router.push(basePath);
-            return;
-        }
 
         const params = new URLSearchParams();
         if (searchValue) {
@@ -260,21 +225,14 @@ export default function Home() {
                     >
                         <div className="relative border border-primary-second flex h-14 w-full min-w-0 md:w-4/5 items-center rounded-[10px] bg-neutral-second overflow-visible">
 
-                            {activeStatsCard === 'registers' && registerCardList.length > 0 && (
-                                <SearchBarDropdown
-                                    options={registerCardList}
-                                    selected={selectedRegister}
-                                    onChange={setSelectedRegister}
-                                />
-                            )}
-
-                            {activeStatsCard === 'form-submissions' && registerList?.length > 0 && (
-                                <SearchBarDropdown
-                                    options={registerList}
-                                    selected={selectedRegister}
-                                    onChange={setSelectedRegister}
-                                />
-                            )}
+                            {(activeStatsCard === 'registers' || activeStatsCard === 'form-submissions') &&
+                                registerList?.length > 0 && (
+                                    <SearchBarDropdown
+                                        options={registerList}
+                                        selected={selectedRegister}
+                                        onChange={setSelectedRegister}
+                                    />
+                                )}
 
                             {activeStatsCard === 'messages' && (
                                 <SearchBarDropdown

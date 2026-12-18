@@ -123,12 +123,7 @@ class G2PRegisterHistoryService(BaseService):
                 code=G2PRegistryErrorCodes.REGISTER_NOT_FOUND.value[1],
                 message=G2PRegistryErrorCodes.REGISTER_NOT_FOUND.value[0],
             )
-        # Program registers and activity registers keep no register history
-        # (an activity register's activities are its history).
-        if register_definition.register_purpose in (
-            RegisterPurposeEnum.PROGRAM_REGISTER.value,
-            RegisterPurposeEnum.ACTIVITY.value,
-        ):
+        if register_definition.register_purpose == RegisterPurposeEnum.PROGRAM_REGISTER.value:
             return None
         return self._domain_classes(register_definition.register_mnemonic)
 

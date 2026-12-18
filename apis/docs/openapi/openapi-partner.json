@@ -1001,7 +1001,7 @@
               }
             ],
             "title": "Reg Record Type",
-            "description": "Registry record type, e.g. spdci-extensions-dci:Individual"
+            "description": "Registry record type, e.g. spdci-extensions-dci:Farmer"
           },
           "reg_records": {
             "items": {

@@ -597,6 +597,7 @@ services:
       # FUNC_AWE_ENABLED intake and change requests, without demo rows.
       LOAD_AWE_POLICIES: "true"
       LOAD_IMAGES: "false"
+      LOAD_TEMPLATES: "true"
       STAFF_API_URL: http://staff-api:8000
       STAFF_TOKEN_URL: http://keycloak:8080/realms/staff/protocol/openid-connect/token
       STAFF_CLIENT_ID: registry-staff-portal

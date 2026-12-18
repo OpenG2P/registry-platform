@@ -27,7 +27,6 @@ import { CONFIGURATION_SCORES_ACTIONS } from '@/features/shared/permissions';
 import { CONFIGURATION_REGISTERS_ACTIONS } from '@/features/shared/permissions';
 import { useTranslations } from 'next-intl';
 import RegisterSectionConfigView from '@/features/configuration/registers/RegisterSectionConfigView';
-import ActivityRegisterNotice from '@/features/configuration/registers/ActivityRegisterNotice';
 
 type PaginatedTab = 'tabs' | 'sections' | 'scores' | 'file-import' | 'vc-import';
 type PaginationState = { totalItems: number; currentCount: number };
@@ -72,12 +71,6 @@ const RegisterConfigurationPage = () => {
     const [fileImportPagination, setFileImportPagination] = useState(EMPTY_PAGINATION);
     const [vcImportPagination, setVcImportPagination] = useState(EMPTY_PAGINATION);
 
-    const { registers, loading, refresh } = useAllRegister(1, 100);
-    const registerDetails = getRegisterDetails(registerId, registers);
-    // Activity registers take their forms from their activity types: tabs and sections do nothing for them.
-    const isActivityRegister = registerDetails?.register_purpose === 'ACTIVITY';
-    const currentTab = isActivityRegister && (activeTab === 'tabs' || activeTab === 'sections') ? 'scores' : activeTab;
-
     const paginatedTabs: Record<
         PaginatedTab,
         {
@@ -104,7 +97,7 @@ const RegisterConfigurationPage = () => {
         },
     };
 
-    const activePaginatedTab = paginatedTabs[currentTab as PaginatedTab];
+    const activePaginatedTab = paginatedTabs[activeTab as PaginatedTab];
     const currentPage = activePaginatedTab?.page ?? 1;
     const paginationInfo = activePaginatedTab?.pagination ?? EMPTY_PAGINATION;
 
@@ -113,9 +106,12 @@ const RegisterConfigurationPage = () => {
     const canCreateTabs = can(CONFIGURATION_TABS_ACTIONS.create);
     const canCreateScores = can(CONFIGURATION_SCORES_ACTIONS.create);
 
+    const { registers, loading, refresh } = useAllRegister(1, 100);
+    const registerDetails = getRegisterDetails(registerId, registers);
 
     const tabLabels: Record<string, string> = {
-        ...(isActivityRegister ? {} : { tabs: t('tabs'), sections: t('sections') }),
+        tabs: t('tabs'),
+        sections: t('sections'),
         scores: t('score_definition'),
         'file-import': t('file_import'),
         'vc-import': t('vc_import'),
@@ -127,13 +123,13 @@ const RegisterConfigurationPage = () => {
     const breadcrumb = useBreadcrumb({
         rootItem: { label: t('registers'), href: '/configuration/registers' },
         customItems: [
-            { label: `${registerDetails?.register_mnemonic || ''} - ${tabLabels[currentTab]}`, href: `/configuration/registers/${registerId}` }
+            { label: `${registerDetails?.register_mnemonic || ''} - ${tabLabels[activeTab]}`, href: `/configuration/registers/${registerId}` }
         ]
     });
 
     useEffect(() => {
-        paginatedTabs[currentTab as PaginatedTab]?.setPage(1);
-    }, [currentTab]);
+        paginatedTabs[activeTab as PaginatedTab]?.setPage(1);
+    }, [activeTab]);
 
     useEffect(() => {
         setIsTabModalOpen(false);
@@ -141,7 +137,7 @@ const RegisterConfigurationPage = () => {
         setIsScoreModalOpen(false);
         setIsFileImportModalOpen(false);
         setIsVcImportModalOpen(false);
-    }, [currentTab]);
+    }, [activeTab]);
 
     const pageSize = usePageSize();
 
@@ -198,15 +194,11 @@ const RegisterConfigurationPage = () => {
                 onView={() => setIsViewModalOpen(true)}
             />
 
-            {isActivityRegister && (
-                <ActivityRegisterNotice mnemonic={registerDetails.register_mnemonic ?? ''} />
-            )}
-
             <div className="mt-4 px-3 sm:px-6 lg:px-7.5 xl:ml-4">
                 <div className="flex flex-col gap-2 xl:flex-row xl:items-end xl:justify-between">
                     <div className="relative z-10 min-w-0">
                         <ConfigurationTabs
-                            activeTab={currentTab}
+                            activeTab={activeTab}
                             setActiveTab={setActiveTab}
                             tabLabels={tabLabels}
                         />
@@ -221,33 +213,33 @@ const RegisterConfigurationPage = () => {
                             showPagination={!!activePaginatedTab}
 
                             showAddNewButton={
-                                ((currentTab === 'scores' && canCreateScores) ||
-                                (currentTab !== 'scores' && canCreateTabs)) &&
-                                (currentTab === 'tabs' ||
-                                    currentTab === 'sections' ||
-                                    currentTab === 'scores' ||
-                                    currentTab === 'file-import' ||
-                                    currentTab === 'vc-import')
+                                ((activeTab === 'scores' && canCreateScores) ||
+                                (activeTab !== 'scores' && canCreateTabs)) &&
+                                (activeTab === 'tabs' ||
+                                    activeTab === 'sections' ||
+                                    activeTab === 'scores' ||
+                                    activeTab === 'file-import' ||
+                                    activeTab === 'vc-import')
                             }
 
                             addNewButtonText={(() => {
-                                if (currentTab === 'tabs') return t('add_new_tab');
-                                if (currentTab === 'scores') return t('add_new_score_type');
-                                if (currentTab === 'file-import') return t('add_new_import_file_config');
-                                if (currentTab === 'vc-import') return t('add_new_vc_import');
+                                if (activeTab === 'tabs') return t('add_new_tab');
+                                if (activeTab === 'scores') return t('add_new_score_type');
+                                if (activeTab === 'file-import') return t('add_new_import_file_config');
+                                if (activeTab === 'vc-import') return t('add_new_vc_import');
                                 return t('add_new_section');
                             })()}
 
                             onAddNewButton={() => {
-                                if (currentTab === 'tabs') {
+                                if (activeTab === 'tabs') {
                                     setIsTabModalOpen(true);
-                                } else if (currentTab === 'sections') {
+                                } else if (activeTab === 'sections') {
                                     setIsSectionModalOpen(true);
-                                } else if (currentTab === 'scores') {
+                                } else if (activeTab === 'scores') {
                                     setIsScoreModalOpen(true);
-                                } else if (currentTab === 'file-import') {
+                                } else if (activeTab === 'file-import') {
                                     setIsFileImportModalOpen(true);
-                                } else if (currentTab === 'vc-import') {
+                                } else if (activeTab === 'vc-import') {
                                     setIsVcImportModalOpen(true);
                                 }
                             }}
@@ -264,7 +256,7 @@ const RegisterConfigurationPage = () => {
                 </div>
             </div>
 
-            {currentTab === 'tabs' && (
+            {activeTab === 'tabs' && (
                 <RegisterTabConfigView
                     isModalOpen={isTabModalOpen}
                     onCloseModal={() => setIsTabModalOpen(false)}
@@ -276,7 +268,7 @@ const RegisterConfigurationPage = () => {
                 />
             )}
 
-            {currentTab === 'sections' && (
+            {activeTab === 'sections' && (
                 <RegisterSectionConfigView
                     isModalOpen={isSectionModalOpen}
                     onCloseModal={() => setIsSectionModalOpen(false)}
@@ -288,7 +280,7 @@ const RegisterConfigurationPage = () => {
                 />
             )}
 
-            {currentTab === 'scores' && (
+            {activeTab === 'scores' && (
                 <RegisterScoreConfigView
                     isModalOpen={isScoreModalOpen}
                     onCloseModal={() => setIsScoreModalOpen(false)}
@@ -300,7 +292,7 @@ const RegisterConfigurationPage = () => {
                 />
             )}
 
-            {currentTab === 'file-import' && (
+            {activeTab === 'file-import' && (
                 <RegisterImportFileConfigView
                     isModalOpen={isFileImportModalOpen}
                     onCloseModal={() => setIsFileImportModalOpen(false)}
@@ -312,7 +304,7 @@ const RegisterConfigurationPage = () => {
                 />
             )}
 
-            {currentTab === 'vc-import' && (
+            {activeTab === 'vc-import' && (
                 <RegisterVcImportView
                     isModalOpen={isVcImportModalOpen}
                     onCloseModal={() => setIsVcImportModalOpen(false)}
@@ -324,10 +316,10 @@ const RegisterConfigurationPage = () => {
                 />
             )}
 
-            {['filter', 'search', 'deduplication'].includes(currentTab) && (
+            {['filter', 'search', 'deduplication'].includes(activeTab) && (
                 <RegisterSchemaView
                     registerId={registerId}
-                    activeTab={currentTab as 'filter' | 'search' | 'deduplication'}
+                    activeTab={activeTab as 'filter' | 'search' | 'deduplication'}
                 />
             )}
 

@@ -8,7 +8,6 @@ import {
 import { shouldShowWidget, shouldEnableWidget, shouldRequireWidget } from './conditions';
 import { getValueByPath, getWidgetValue } from './pathUtils';
 import { validateWidget } from './validation';
-import { getDateWidgetConstraintError } from './dateInput';
 import { isTableLikeWidget } from './extractTableRecordsFromSnapshot';
 
 const validateTableLikeWidget = (
@@ -160,16 +159,12 @@ export const sectionValidate = (
       widget['widget-required'] ?? false,
     );
 
-    let errors = validateWidget(
+    const errors = validateWidget(
       value,
       widget['widget-data-validation'],
       isRequired,
       skipRequired,
     );
-    if (errors.length === 0) {
-      const dateError = getDateWidgetConstraintError(widget, value, currentSchemaData);
-      if (dateError) errors = [dateError];
-    }
 
     if (errors.length > 0) {
       isValid = false;
