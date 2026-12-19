@@ -1357,7 +1357,8 @@ class G2PRegisterService(BaseService):
                     display_fields_list.append(DisplayField(
                         field_name=field_name,
                         value=value,
-                        order=field_config.get("order", 999)
+                        order=field_config.get("order", 999),
+                        display_label=field_config.get("display_label"),
                     ))
 
             # Presigned URL for record image if it exists

@@ -3,6 +3,8 @@ export interface DisplayField {
     field_name: string;
     value: string;
     order: number;
+    /** The label the register's search result schema gives the field, e.g. "Cluster ID". */
+    display_label?: string | null;
 }
 
 export interface RegisterRecord {

@@ -21,6 +21,12 @@ export interface ColumnDef<T> {
     render?: (item: T) => ReactNode;
     sortable?: boolean;
     sortKey?: string;
+    /**
+     * Let the column's header and text wrap onto more lines when the table is short of
+     * room, instead of widening the table past the screen. Leave it off for IDs and
+     * codes: a line can break at a hyphen.
+     */
+    wrap?: boolean;
 }
 
 export interface EntityListPageProps<T> {

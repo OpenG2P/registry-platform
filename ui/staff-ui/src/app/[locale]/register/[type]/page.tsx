@@ -29,6 +29,9 @@ import {
     type ExportScope,
 } from '@/features/export/register';
 
+/** Fields the Record Name and ID columns (and the card's title and subtitle) already show. */
+const FIXED_COLUMN_FIELDS = new Set(['record_name', 'functional_record_id']);
+
 export default function RegisterTypePage() {
     const t = useTranslations();
     const router = useRouter();
@@ -82,30 +85,41 @@ export default function RegisterTypePage() {
     const [queueOpen, setQueueOpen] = useState(false);
     const queue = useExportQueue(queueOpen);
 
+    // The Record Name and ID columns always show these two, so a register that also
+    // lists them in its search result schema doesn't get the same value twice. The
+    // register's label for its ID (e.g. "Cluster ID") names the ID column instead.
     const displayFieldKeys: string[] = [];
+    const displayLabels: Record<string, string> = {};
     records.forEach((r) => {
         sortedDisplayFields(r.display_fields).forEach((f) => {
+            const label = f.display_label?.trim();
+            if (label && !displayLabels[f.field_name]) displayLabels[f.field_name] = label;
+            if (FIXED_COLUMN_FIELDS.has(f.field_name)) return;
             if (!displayFieldKeys.includes(f.field_name)) displayFieldKeys.push(f.field_name);
         });
     });
+    const idLabel = displayLabels.functional_record_id || (t.has('id') ? t('id') : 'ID');
+    const fieldLabel = (key: string) => (t.has(key) ? t(key) : displayLabels[key] || key);
 
     const columns: ColumnDef<RegisterRecord>[] = [
         {
             key: 'record_name',
             header: t.has('record_name') ? t('record_name') : 'Record Name',
             getValue: (r) => r.record_name,
+            wrap: true,
             render: (r) => (
                 <span className="font-medium  text-[15px]">{r.record_name || '—'}</span>
             ),
         },
         {
             key: 'functional_record_id',
-            header: t.has('id') ? t('id') : 'ID',
+            header: idLabel,
             getValue: (r) => r.functional_record_id,
         },
         ...displayFieldKeys.slice(0, 6).map((key) => ({
             key,
-            header: t.has(key) ? t(key) : key,
+            header: fieldLabel(key),
+            wrap: true,
             getValue: (r: RegisterRecord) =>
                 r.display_fields.find((f) => f.field_name === key)?.value ?? '',
         })),
@@ -247,20 +261,22 @@ export default function RegisterTypePage() {
                     imageUrl={record.record_image_url}
                     imageAlt={record.record_name}
                     title={record.record_name}
-                    subtitleLabel={t('id')}
+                    subtitleLabel={idLabel}
                     subtitleValue={record.functional_record_id}
                     isEven={index % 2 === 0}
                     selectable={canExport}
                     selected={selection.isSelected(record.internal_record_id)}
                     onSelectChange={() => selection.toggle(record.internal_record_id)}
-                    fields={sortedDisplayFields(record.display_fields).map((field) => ({
-                        label: t.has(field.field_name) ? t(field.field_name) : field.field_name,
-                        value: field.value
-                            ? t.has(field.value)
-                                ? t(field.value)
-                                : field.value
-                            : '',
-                    }))}
+                    fields={sortedDisplayFields(record.display_fields)
+                        .filter((field) => !FIXED_COLUMN_FIELDS.has(field.field_name))
+                        .map((field) => ({
+                            label: fieldLabel(field.field_name),
+                            value: field.value
+                                ? t.has(field.value)
+                                    ? t(field.value)
+                                    : field.value
+                                : '',
+                        }))}
                 />
             )}
             cardLayout="compact"

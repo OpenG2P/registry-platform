@@ -130,7 +130,7 @@ export default function DataTable<T>({
                             return (
                                 <th
                                     key={col.key}
-                                    className={`text-left font-medium py-2.5 px-4 border-b border-secondary-second bg-neutral-second whitespace-nowrap sticky top-0 select-none ${
+                                    className={`text-left font-medium py-2.5 px-4 border-b border-secondary-second bg-neutral-second ${col.wrap ? 'whitespace-normal' : 'whitespace-nowrap'} sticky top-0 select-none ${
                                         isActive ? 'text-primary-second' : 'text-neutral-first/60'
                                     }`}
                                     aria-sort={
@@ -144,7 +144,7 @@ export default function DataTable<T>({
                                     {col.sortable !== false ? (
                                         <button
                                             type="button"
-                                            className="inline-flex items-center bg-transparent border-none p-0 font-[inherit] text-inherit cursor-pointer hover:text-neutral-first transition-colors"
+                                            className="inline-flex items-center text-left bg-transparent border-none p-0 font-[inherit] text-inherit cursor-pointer hover:text-neutral-first transition-colors"
                                             onClick={() => cycleSort(col)}
                                         >
                                             {col.header}
@@ -181,7 +181,10 @@ export default function DataTable<T>({
                                 </td>
                             ) : null}
                             {columns.map((col) => (
-                                <td key={col.key} className="py-2.5 px-4 whitespace-nowrap align-middle">
+                                <td
+                                    key={col.key}
+                                    className={`py-2.5 px-4 align-middle ${col.wrap ? 'whitespace-normal break-words' : 'whitespace-nowrap'}`}
+                                >
                                     {col.render
                                         ? col.render(item)
                                         : String(col.getValue?.(item) ?? '—')}

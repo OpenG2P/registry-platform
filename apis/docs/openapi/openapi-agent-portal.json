@@ -6736,6 +6736,17 @@
           "order": {
             "type": "integer",
             "title": "Order"
+          },
+          "display_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Label"
           }
         },
         "type": "object",

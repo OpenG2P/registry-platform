@@ -218,6 +218,8 @@ class DisplayField(BaseModel):
     field_name: str
     value: Optional[str] = None
     order: int
+    # The label the register's search result schema gives the field, e.g. "Cluster ID".
+    display_label: Optional[str] = None
 
 
 class SearchResultData(BaseModel):
