@@ -110,6 +110,8 @@ class Settings(IamSettings):
     # Cache Configuration
     cache_expires_in_seconds: int = 60 * 60
     cache_summary_expires_in_seconds: int = 60 * 10
+    register_search_count_cache_seconds: int = 30
+    register_search_keyset_cache_seconds: int = 300
 
     # WebSub Hub
     websub_base_url: str = "http://commons-services-websub"

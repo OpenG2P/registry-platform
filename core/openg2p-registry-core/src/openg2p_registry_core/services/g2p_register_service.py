@@ -1,8 +1,11 @@
 import enum
+import importlib
+import json
 import logging
 import uuid
-import importlib
+from collections import OrderedDict
 from datetime import datetime, date, time, timedelta
+from time import monotonic
 from fastapi_cache.coder import PickleCoder
 from fastapi_cache.decorator import cache
 
@@ -1304,27 +1307,232 @@ class G2PRegisterService(BaseService):
         if policy_condition is not None:
             filter_conditions.append(policy_condition)
 
-        # Get total count with filters applied
+        # Build pagination + cache keys
+        page = max(1, int(current_page or 1))
+        size = max(1, int(page_size or 10))
+        offset = (page - 1) * size
+        cache_key = self._register_search_cache_key(
+            session, register_id, search_needle, filter_by, data_policies
+        )
+        use_default_keyset = self._supports_default_keyset(implementation_class, sort_by)
+
+        # Fetch page rows with limit(size + 1) first so single-page / last-page
+        # searches compute total_items without a separate COUNT(*) query.
+        search_results, has_more = await self._fetch_register_page_rows(
+            implementation_class=implementation_class,
+            filter_conditions=filter_conditions,
+            sort_by=sort_by,
+            page=page,
+            size=size,
+            offset=offset,
+            cache_key=cache_key,
+            use_default_keyset=use_default_keyset,
+            session=session,
+        )
+
+        # Cache keyset anchor for sequential browsing (page -> page + 1) under default ordering.
+        if use_default_keyset and has_more and len(search_results) == size:
+            last_row = search_results[-1]
+            anchor_ts = getattr(last_row, "last_approved_at", None)
+            anchor_id = getattr(last_row, "internal_record_id", None)
+            if anchor_ts is not None and anchor_id is not None:
+                self._store_keyset_anchor(cache_key, size, page, (anchor_ts, anchor_id))
+
+        # Only run COUNT(*) when needed (more pages exist, or non-first page was empty).
+        if not has_more and (search_results or page == 1):
+            total_items = offset + len(search_results)
+            self._store_cached_count(cache_key, total_items)
+        else:
+            total_items = await self._get_or_compute_register_count(
+                implementation_class=implementation_class,
+                filter_conditions=filter_conditions,
+                cache_key=cache_key,
+                min_known_total=(offset + len(search_results) + 1) if has_more else 0,
+                session=session,
+            )
+
+        return await self._build_search_result_list(search_results, display_fields_sorted, session), total_items
+
+    def _get_search_caches(self) -> tuple[OrderedDict, OrderedDict]:
+        count_cache = getattr(self, "_search_count_cache", None)
+        if count_cache is None:
+            count_cache = OrderedDict()
+            self._search_count_cache = count_cache
+        keyset_cache = getattr(self, "_search_keyset_cache", None)
+        if keyset_cache is None:
+            keyset_cache = OrderedDict()
+            self._search_keyset_cache = keyset_cache
+        return count_cache, keyset_cache
+
+    def clear_search_caches(self) -> None:
+        """Clear in-process register search count and keyset anchor caches."""
+        count_cache, keyset_cache = self._get_search_caches()
+        count_cache.clear()
+        keyset_cache.clear()
+
+    @staticmethod
+    def _session_scope_id(session) -> int:
+        get_bind = getattr(session, "get_bind", None)
+        if callable(get_bind):
+            try:
+                bind = get_bind()
+                if bind is not None:
+                    return id(bind)
+            except Exception:
+                pass
+        bind = getattr(session, "bind", None)
+        return id(bind) if bind is not None else 0
+
+    def _register_search_cache_key(
+        self,
+        session,
+        register_id: str,
+        search_needle: str,
+        filter_by: dict | str | None,
+        data_policies: list[dict] | None,
+    ) -> tuple:
+        if isinstance(filter_by, dict):
+            filter_key = json.dumps(filter_by, sort_keys=True, default=str)
+        elif isinstance(filter_by, str) and filter_by.strip():
+            try:
+                filter_key = json.dumps(json.loads(filter_by), sort_keys=True, default=str)
+            except json.JSONDecodeError:
+                filter_key = filter_by.strip()
+        else:
+            filter_key = ""
+        policy_key = json.dumps(data_policies, sort_keys=True, default=str) if data_policies else ""
+        return (self._session_scope_id(session), register_id, search_needle, filter_key, policy_key)
+
+    @staticmethod
+    def _supports_default_keyset(implementation_class, sort_by: str | None) -> bool:
+        if not (
+            hasattr(implementation_class, "last_approved_at")
+            and hasattr(implementation_class, "internal_record_id")
+        ):
+            return False
+        if not sort_by:
+            return True
+        column_name = sort_by.lstrip("-")
+        descending = sort_by.startswith("-")
+        sort_column = getattr(implementation_class, column_name, None)
+        if sort_column is None:
+            return True
+        return sort_column is implementation_class.last_approved_at and descending
+
+    @staticmethod
+    def _cache_get(cache_dict: OrderedDict, key, ttl: int):
+        if ttl <= 0:
+            return None
+        entry = cache_dict.get(key)
+        if entry is None:
+            return None
+        expires_at, value = entry
+        if monotonic() >= expires_at:
+            cache_dict.pop(key, None)
+            return None
+        cache_dict.move_to_end(key)
+        return value
+
+    @staticmethod
+    def _cache_set(cache_dict: OrderedDict, key, value, ttl: int, max_entries: int = 512) -> None:
+        if ttl <= 0:
+            return
+        cache_dict[key] = (monotonic() + ttl, value)
+        cache_dict.move_to_end(key)
+        while len(cache_dict) > max_entries:
+            cache_dict.popitem(last=False)
+
+    def _get_keyset_anchor(self, cache_key: tuple, page_size: int, page_number: int):
+        _, keyset_cache = self._get_search_caches()
+        ttl = int(getattr(_config, "register_search_keyset_cache_seconds", 300) or 0)
+        return self._cache_get(keyset_cache, (cache_key, page_size, page_number), ttl)
+
+    def _store_keyset_anchor(self, cache_key: tuple, page_size: int, page_number: int, anchor: tuple) -> None:
+        _, keyset_cache = self._get_search_caches()
+        ttl = int(getattr(_config, "register_search_keyset_cache_seconds", 300) or 0)
+        self._cache_set(keyset_cache, (cache_key, page_size, page_number), anchor, ttl)
+
+    def _store_cached_count(self, cache_key: tuple, total_items: int) -> None:
+        count_cache, _ = self._get_search_caches()
+        ttl = int(getattr(_config, "register_search_count_cache_seconds", 30) or 0)
+        self._cache_set(count_cache, cache_key, total_items, ttl)
+
+    async def _get_or_compute_register_count(
+        self,
+        *,
+        implementation_class,
+        filter_conditions: list,
+        cache_key: tuple,
+        min_known_total: int,
+        session,
+    ) -> int:
+        count_cache, _ = self._get_search_caches()
+        ttl = int(getattr(_config, "register_search_count_cache_seconds", 30) or 0)
+        cached = self._cache_get(count_cache, cache_key, ttl)
+        if cached is not None:
+            return max(cached, min_known_total)
+
         count_result = await session.execute(
             select(func.count()).select_from(implementation_class).where(*filter_conditions)
         )
-        total_items = count_result.scalar_one()
+        total_items = int(count_result.scalar_one())
+        self._cache_set(count_cache, cache_key, total_items, ttl)
+        return total_items
 
-        # Calculate offset
-        offset = (current_page - 1) * page_size
+    async def _fetch_register_page_rows(
+        self,
+        *,
+        implementation_class,
+        filter_conditions: list,
+        sort_by: str | None,
+        page: int,
+        size: int,
+        offset: int,
+        cache_key: tuple,
+        use_default_keyset: bool,
+        session,
+    ) -> tuple[list, bool]:
+        if page > 1 and use_default_keyset:
+            anchor = self._get_keyset_anchor(cache_key, size, page - 1)
+            if anchor is not None:
+                anchor_ts, anchor_id = anchor
+                keyset_condition = or_(
+                    implementation_class.last_approved_at < anchor_ts,
+                    and_(
+                        implementation_class.last_approved_at == anchor_ts,
+                        implementation_class.internal_record_id > anchor_id,
+                    ),
+                )
+                query = select(implementation_class).where(*filter_conditions, keyset_condition)
+                query = self._apply_register_record_sort(query, implementation_class, sort_by)
+                rows = (await session.execute(query.limit(size + 1))).scalars().all()
+                return list(rows[:size]), len(rows) > size
 
-        # Build query with filters applied
+        if offset > 0 and hasattr(implementation_class, "internal_record_id"):
+            # Deferred join: paginate over indexed IDs first, then load full rows for the page.
+            id_query = select(implementation_class.internal_record_id).where(*filter_conditions)
+            id_query = self._apply_register_record_sort(id_query, implementation_class, sort_by)
+            page_ids = (
+                await session.execute(id_query.offset(offset).limit(size + 1))
+            ).scalars().all()
+            has_more = len(page_ids) > size
+            target_ids = list(page_ids[:size])
+            if not target_ids:
+                return [], False
+            rows = (
+                await session.execute(
+                    select(implementation_class).where(
+                        implementation_class.internal_record_id.in_(target_ids)
+                    )
+                )
+            ).scalars().all()
+            by_id = {row.internal_record_id: row for row in rows}
+            return [by_id[rid] for rid in target_ids if rid in by_id], has_more
+
         query = select(implementation_class).where(*filter_conditions)
         query = self._apply_register_record_sort(query, implementation_class, sort_by)
-
-        # Apply pagination
-        query = query.offset(offset).limit(page_size)
-
-        search_results = (
-            await session.execute(query)
-        ).scalars().all()
-
-        return await self._build_search_result_list(search_results, display_fields_sorted, session), total_items
+        rows = (await session.execute(query.offset(offset).limit(size + 1))).scalars().all()
+        return list(rows[:size]), len(rows) > size
 
     async def _build_search_result_list(self, search_results, display_fields_sorted: list, session) -> list[SearchResultData]:
         from .g2p_document_service import G2PDocumentService
