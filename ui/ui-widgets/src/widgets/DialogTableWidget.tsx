@@ -637,9 +637,10 @@ export const DialogTableWidget = ({ config }: DialogTableWidgetProps) => {
           text-overflow: unset !important;
         }
 
-        .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]),
+        .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]):not(.owt-date-segment),
         .dialog-table-modal .dialog-table-field select,
-        .dialog-table-modal .dialog-table-field textarea {
+        .dialog-table-modal .dialog-table-field textarea,
+        .dialog-table-modal .dialog-table-field .owt-date-segments {
           width: 180px !important;
           max-width: 100% !important;
           min-width: 0 !important;
@@ -660,9 +661,10 @@ export const DialogTableWidget = ({ config }: DialogTableWidgetProps) => {
             flex: none !important;
           }
 
-          .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]),
+          .dialog-table-modal .dialog-table-field input:not([type="checkbox"]):not([type="radio"]):not(.owt-date-segment),
           .dialog-table-modal .dialog-table-field select,
-          .dialog-table-modal .dialog-table-field textarea {
+          .dialog-table-modal .dialog-table-field textarea,
+          .dialog-table-modal .dialog-table-field .owt-date-segments {
             width: 100% !important;
           }
         }
