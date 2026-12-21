@@ -179,7 +179,7 @@ const DateSegmentsInput = ({
     <div
       ref={containerRef}
       title={title}
-      className={`${className} flex items-center ${disabled ? '' : 'cursor-text'}`}
+      className={`${className} owt-date-segments flex items-center ${disabled ? '' : 'cursor-text'}`}
       style={{ borderRadius: '10px', fontSize: 14, paddingLeft: 6, paddingRight: 6 }}
       onBlur={handleGroupBlur}
       onMouseDown={(event) => {
@@ -207,7 +207,7 @@ const DateSegmentsInput = ({
             placeholder={key}
             value={segments[key]}
             disabled={disabled}
-            className="bg-transparent p-0 text-center disabled:cursor-not-allowed"
+            className="owt-date-segment bg-transparent p-0 text-center disabled:cursor-not-allowed"
             style={{
               width: segments[key] ? `${SEGMENT_LENGTH[key] + 0.3}ch` : SEGMENT_WIDTH[key],
               flexShrink: 0,
@@ -257,19 +257,36 @@ const PICKER_POPUP_WIDTH = 300;
 const PICKER_POPUP_HEIGHT = 360;
 
 const CHEVRON_ROTATION = { left: 90, right: -90, down: 0 };
+const CHEVRON_SIZE = { left: 12, right: 12, down: 10 };
 
-const ChevronIcon = ({ direction }: { direction: 'left' | 'right' | 'down' }) => (
-  <img
-    src={arrowDownIcon}
-    alt=""
-    aria-hidden="true"
-    width={direction === 'down' ? 10 : 12}
-    height={direction === 'down' ? 10 : 12}
-    draggable={false}
-    className="shrink-0 object-contain"
-    style={{ transform: `rotate(${CHEVRON_ROTATION[direction]}deg)` }}
-  />
-);
+const ChevronIcon = ({ direction }: { direction: 'left' | 'right' | 'down' }) => {
+  const size = CHEVRON_SIZE[direction];
+  // The source chevron is full-bleed horizontally. After a 90deg turn those
+  // edges become the top and bottom, and the img overflow clips the arms.
+  const glyphSize = direction === 'down' ? size : Math.round(size * 0.72);
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex shrink-0 items-center justify-center overflow-visible"
+      style={{ width: size, height: size }}
+    >
+      <img
+        src={arrowDownIcon}
+        alt=""
+        width={glyphSize}
+        height={glyphSize}
+        draggable={false}
+        className="block max-w-none object-contain"
+        style={{
+          width: glyphSize,
+          height: glyphSize,
+          overflow: 'visible',
+          transform: `rotate(${CHEVRON_ROTATION[direction]}deg)`,
+        }}
+      />
+    </span>
+  );
+};
 
 interface CalendarNavProps {
   label: string;
