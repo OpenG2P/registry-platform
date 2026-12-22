@@ -72,12 +72,14 @@ spec:
               value: {{ tpl .Values.global.authClientId $ | quote }}
             - name: APP_URL
               value: {{ printf "https://%s" (tpl .Values.global.registryHostname $) | quote }}
+            # Staff application api_url.
             - name: STAFF_API_URL
               {{- if .Values.iamRegister.apiUrl }}
               value: {{ tpl .Values.iamRegister.apiUrl $ | quote }}
               {{- else }}
               value: {{ printf "https://%s" (tpl .Values.staffApi.hostname $) | quote }}
               {{- end }}
+            # Agent application api_url.
             - name: AGENT_API_URL
               {{- if .Values.iamRegister.agentApiUrl }}
               value: {{ tpl .Values.iamRegister.agentApiUrl $ | quote }}
@@ -89,6 +91,8 @@ spec:
             # payload file lives in this chart and a wrapper cannot override it.
             - name: APP_DESCRIPTION
               value: {{ tpl (.Values.iamRegister.applicationDescription | default "OpenG2P Registry") $ | quote }}
+            - name: APPLICATION_TYPE
+              value: {{ .Values.iamRegister.applicationType | default "Domain-Registry" | quote }}
             - name: AGENT_APP_MNEMONIC
               value: {{ tpl .Values.global.agentKeycloakClientId $ | quote }}
             - name: AGENT_APP_URL
@@ -101,13 +105,14 @@ spec:
           args:
             - |
               set -eu
-              echo "Building registration payload for ${APP_MNEMONIC} -> ${APP_URL} (staff ${STAFF_API_URL}, agent ${AGENT_API_URL})"
+              echo "Building staff registration payload for ${APP_MNEMONIC} -> ${APP_URL} (api ${STAFF_API_URL}, agent mnemonic ${AGENT_APP_MNEMONIC})"
               sed -e "s|__APPLICATION_MNEMONIC__|${APP_MNEMONIC}|g" \
                   -e "s|__APPLICATION_URL__|${APP_URL}|g" \
-                  -e "s|__STAFF_API_URL__|${STAFF_API_URL}|g" \
-                  -e "s|__AGENT_API_URL__|${AGENT_API_URL}|g" \
+                  -e "s|__APPLICATION_TYPE__|${APPLICATION_TYPE}|g" \
+                  -e "s|__API_URL__|${STAFF_API_URL}|g" \
+                  -e "s|__AGENT_APPLICATION_MNEMONIC__|${AGENT_APP_MNEMONIC}|g" \
                   -e "s|__APPLICATION_DESCRIPTION__|${APP_DESCRIPTION}|g" \
-                  /payload/payload.json > /tmp/body.json
+                  /payload/staff-payload.json > /tmp/body.json
 
               echo "Requesting access token from ${TOKEN_URL}"
               i=0
@@ -152,6 +157,8 @@ spec:
                 echo "Registering the agent portal application '${AGENT_APP_MNEMONIC}'"
                 sed -e "s|__APPLICATION_MNEMONIC__|${AGENT_APP_MNEMONIC}|g" \
                     -e "s|__APPLICATION_URL__|${AGENT_APP_URL}|g" \
+                    -e "s|__APPLICATION_TYPE__|${APPLICATION_TYPE}|g" \
+                    -e "s|__API_URL__|${AGENT_API_URL}|g" \
                     -e "s|__APPLICATION_DESCRIPTION__|OpenG2P Agent Portal|g" \
                     /payload/agent-payload.json > /tmp/agent-body.json
                 i=0

@@ -21,7 +21,7 @@ from openg2p_registry_staff_api.app import Initializer
 from openg2p_registry_core.app import Initializer as CoreInitializer
 from openg2p_registry_extensions.app import Initializer as ExtensionsInitializer
 
-from iam_core.models.enum import ApplicationType
+from iam_core.models.enum import UserType
 from iam_core.user_auth.app import Initializer as IAMInitializer
 from iam_core.user_auth.helpers.data_policy_role_helper import DP_ROLE_PREFIX
 from iam_core.user_auth.middleware.data_policy import DataPolicyMiddleware
@@ -69,7 +69,7 @@ app.add_middleware(
 )
 app.add_middleware(
     ValidateAndRefreshTokenMiddleware,
-    application_types=[ApplicationType.STAFF.value],
+    user_types=[UserType.staff.value],
 )
 app.add_middleware(
     CsrfMiddleware,

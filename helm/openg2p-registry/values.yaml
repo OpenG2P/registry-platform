@@ -101,7 +101,7 @@ global:
   # created by commons-services alongside the realm (like staff-portal), and
   # iam-agent-portal-api looks up its secret by exactly this name. The agent's
   # token is minted for it, so resource_access carries the issuance role here.
-  agentKeycloakClientId: 'agent-portal'
+  agentKeycloakClientId: '{{ .Release.Name }}-registry'
   # Where the agent portal resolves ROLES -> PERMISSIONS, via
   # /user-access/get_permissions_for_roles.
   #
@@ -247,10 +247,10 @@ global:
   # commons install that is `commons-services-staff-portal` (matches g2p-bridge).
   pmSeedClientId: 'commons-services-staff-portal'
   # OIDC client ID — per-release; MUST equal the clientId in keycloak-init.realms below.
-  authClientId: '{{ .Release.Name }}-staff-portal'
+  authClientId: '{{ .Release.Name }}-registry'
   # K8s Secret name holding the client password (keycloak-init names the
   # Secret after the clientId, so this must match authClientId above).
-  authClientSecret: '{{ .Release.Name }}-staff-portal'
+  authClientSecret: '{{ .Release.Name }}-registry'
   # Key inside the secret containing the client password
   authClientSecretKey: 'client_secret'
 
@@ -550,7 +550,7 @@ dbSeed:
 # ---------------------------------------------------------------------------
 # IAM registration — self-registers this registry into the IAM staff portal.
 # Runs as a one-shot post-install/post-upgrade hook Job that pushes this
-# registry's tile + roles/permissions catalog (files/iam-registration/payload.json)
+# registry's tile + roles/permissions catalog (files/iam-registration/staff-payload.json)
 # to the IAM staff-portal API. The application_mnemonic is the per-release
 # Keycloak client (global.authClientId), application_url is the Staff Portal
 # UI host (https://<registryHostname>). staff_api_url and agent_api_url are the
@@ -575,17 +575,20 @@ iamRegister:
   # name carries the release revision either way.
   runAsHook: true
   # Human-readable name of this registry in the IAM application tile. The
-  # roles/permissions catalog in files/iam-registration/payload.json is
+  # roles/permissions catalog in files/iam-registration/staff-payload.json is
   # registry-agnostic, so this description is the only variant-specific field —
   # and it is a value (not a file) precisely so a wrapper chart can set it: a
   # subchart's .Files cannot be overridden by its parent.
   applicationDescription: "OpenG2P Registry"
-  # Optional staff API base URL stored as staff_api_url on the IAM application.
-  # IAM uses this (not a global REGISTRY_API_URL) to load register fields for
-  # data policies. Defaults to https://<staffApi.hostname>.
+  # Product stored on both the staff and agent IAM applications.
+  # SPA-Registry, IB-Registry, Domain-Registry, PBMS, or Bridge.
+  applicationType: Domain-Registry
+  # Optional staff API base URL stored as api_url on the staff IAM application.
+  # IAM uses this to load register fields for data policies.
+  # Defaults to https://<staffApi.hostname>.
   # apiUrl: ""
-  # Optional agent API base URL stored as agent_api_url. Defaults to
-  # https://<agentPortalApi.hostname>.
+  # Optional agent API base URL stored as api_url on the agent IAM application.
+  # Defaults to https://<agentPortalApi.hostname>.
   # agentApiUrl: ""
   image:
     repository: curlimages/curl
@@ -2541,6 +2544,16 @@ keycloak-init:
     # configures that API. Only the demo user is added here, mirroring the demo
     # staff users below.
     agent:
+      clients:
+        # Same client id as the staff realm client. Keycloak ids are unique per
+        # realm, so staff and agent can both be <release>-registry.
+        - clientId: '{{ .Release.Name }}-registry'
+          name: Registry Agent Portal
+          redirectUris:
+            - 'https://{{ tpl .Values.global.agentPortalHostname $ }}/*'
+          clientRoles:
+            - "Credential Issuer"
+            - "Credential Verifier"
       users:
         # Demo agent, mirroring the demo staff users below. Real deployments
         # create their own agents and should change this password.
@@ -2556,16 +2569,16 @@ keycloak-init:
           password: '{{ .Values.global.agentUserPassword }}'
           enabled: true
           clientRoleMappings:
-            agent-portal:
-              - "register:issue_credential"
-              - "register:verify_credential"
+            '{{ .Release.Name }}-registry':
+              - "Credential Issuer"
+              - "Credential Verifier"
     staff:
       clients:
         # Per-release client inside the shared `staff` realm. clientId is
         # templated so two registry installs in the same namespace each get
         # their own OIDC client (and their own client_secret Secret named
         # after the clientId — see global.authClientSecret above).
-        - clientId: '{{ .Release.Name }}-staff-portal'
+        - clientId: '{{ .Release.Name }}-registry'
           name: Registry Staff Portal
           # Host-scoped redirect URIs — restricted to the Staff Portal UI's
           # public hostname. Covers all paths under it (root, OIDC callback,
@@ -2595,13 +2608,13 @@ keycloak-init:
             # Key must equal the per-release clientId above. keycloak-init
             # renders this whole block through `tpl`, so the Go-template
             # expression in the YAML key is resolved at install time.
-            '{{ .Release.Name }}-staff-portal':
+            '{{ .Release.Name }}-registry':
               - "Operations Administrator"
               - "Technical Administrator"
         # Created by the IAM chart (deployed first). Only attach registry roles.
         - username: iam.admin
           clientRoleMappings:
-            '{{ .Release.Name }}-staff-portal':
+            '{{ .Release.Name }}-registry':
               - "Operations Administrator"
               - "Technical Administrator"
         # The demo staff users (alex.carter, nina.patel, ...) are sample data:

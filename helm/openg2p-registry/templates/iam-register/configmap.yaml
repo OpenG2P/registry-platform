@@ -20,8 +20,8 @@ metadata:
   {{- end }}
   {{- end }}
 data:
-  payload.json: |-
-{{ .Files.Get "files/iam-registration/payload.json" | indent 4 }}
+  staff-payload.json: |-
+{{ .Files.Get "files/iam-registration/staff-payload.json" | indent 4 }}
 {{- if .Values.agentPortalApi.enabled }}
   # The agent portal is registered as its OWN IAM application. IAM resolves a
   # user's permissions as resource_access[application_mnemonic] -> the IAM
