@@ -207,7 +207,7 @@ services:
       CONFIG_PATH: ""
       AWE__KEYCLOAK__BASE_URL: http://keycloak:8080
       AWE__KEYCLOAK__REALM: staff
-      AWE__KEYCLOAK__ADMIN_CLIENT_ID: awe-admin-portal
+      AWE__KEYCLOAK__ADMIN_CLIENT_ID: awe-staff
       AWE__KEYCLOAK__ADMIN_CLIENT_SECRET: func-gate-awe-admin-secret
       AWE__KEYCLOAK__ISSUER: http://keycloak:8080/realms/staff
       AWE__KEYCLOAK__JWKS_URL: http://keycloak:8080/realms/staff/protocol/openid-connect/certs

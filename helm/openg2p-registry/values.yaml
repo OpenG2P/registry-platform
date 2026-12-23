@@ -30,12 +30,9 @@ global:
   masterDataDBPort: 5432
   masterDataDBUser: 'master_data_user'
   # Must be 'master-data-db', NOT 'master-data': keycloak-init names its
-  # client-secret Secret after the clientId, and a 'master-data' Keycloak client
-  # exists. Both templates create-if-absent with resource-policy keep, so
-  # whichever ran first won and the other silently skipped — leaving a Secret
-  # holding only client_secret. Every consumer then failed to start with
-  # "couldn't find key master-data-db-user in Secret master-data".
-  # commons-services renamed it; this must match.
+  # client-secret Secret after the clientId. The Master Data Keycloak client is
+  # master-data-staff; the DB secret stays master-data-db so the two names
+  # cannot collide. commons-services uses the same DB secret name.
   masterDataDBSecret: 'master-data-db'
   masterDataDBUserPasswordKey: 'master-data-db-user'
 
@@ -94,14 +91,16 @@ global:
   agentIamPublicUrl: 'https://agent-iam.{{ tpl .Values.global.baseDomain $ }}'
   agentKeycloakRealm: 'agent'
   # Confidential client agents log in through, and whose ROLES carry the
-  # issuance permission. Must match the IAM chart's IAM_AGENT_KEYCLOAK_CLIENT_ID
-  # and its agent login provider, or an agent authorised at login would be
-  # unauthorised here.
-  # The agent realm's confidential client. NOT release-prefixed: it is shared,
-  # created by commons-services alongside the realm (like staff-portal), and
-  # iam-agent-portal-api looks up its secret by exactly this name. The agent's
-  # token is minted for it, so resource_access carries the issuance role here.
-  agentKeycloakClientId: '{{ .Release.Name }}-registry'
+  # issuance permission. Must match the IAM application mnemonic for this
+  # registry's agent portal. Login itself uses the IAM agent login provider
+  # (openg2p-iam-agent), not this client.
+  agentKeycloakClientId: '{{ .Release.Name }}-registry-agent'
+  # Per-release beneficiary client in the beneficiary realm. IAM looks up the
+  # matching application by this mnemonic.
+  beneKeycloakClientId: '{{ .Release.Name }}-registry-bene'
+  # Public host of the beneficiary portal API. Used as the Keycloak redirect URI
+  # for the per-release beneficiary client.
+  beneApiHostname: '{{ include "openg2p-registry.apiHostname" (dict "name" "bene" "context" $) }}'
   # Where the agent portal resolves ROLES -> PERMISSIONS, via
   # /user-access/get_permissions_for_roles.
   #
@@ -246,11 +245,13 @@ global:
   # with its secret in a Secret of the same name (key client_secret). In the
   # commons install that is `commons-services-staff-portal` (matches g2p-bridge).
   pmSeedClientId: 'commons-services-staff-portal'
-  # OIDC client ID — per-release; MUST equal the clientId in keycloak-init.realms below.
-  authClientId: '{{ .Release.Name }}-registry'
+  # OIDC client ID — per-release staff client; MUST equal the clientId in
+  # keycloak-init.realms.staff below. Agent and bene use the -agent / -bene
+  # suffixes (agentKeycloakClientId / beneKeycloakClientId).
+  authClientId: '{{ .Release.Name }}-registry-staff'
   # K8s Secret name holding the client password (keycloak-init names the
   # Secret after the clientId, so this must match authClientId above).
-  authClientSecret: '{{ .Release.Name }}-registry'
+  authClientSecret: '{{ .Release.Name }}-registry-staff'
   # Key inside the secret containing the client password
   authClientSecretKey: 'client_secret'
 
@@ -966,6 +967,11 @@ beneApi:
 
     REGISTRY_BENE_PORTAL_API_OPENAPI_ROOT_PATH: '{{ .Values.openapiRootPath }}'
 
+    # IAM — the beneficiary realm client this API validates tokens against.
+    REGISTRY_BENE_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.beneKeycloakClientId $ }}'
+    # Must match IAM login_providers.client_id for the bene audience.
+    REGISTRY_BENE_PORTAL_API_AUTH_OIDC_CLIENT_ID: openg2p-iam-bene
+
     REGISTRY_BENE_PORTAL_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_BENE_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # DocumentBucket.TEMPLATES hard-sets the physical bucket to "templates".
@@ -979,6 +985,11 @@ beneApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
+    REGISTRY_BENE_PORTAL_API_AUTH_OIDC_CLIENT_SECRET:
+      secretKeyRef:
+        name: openg2p-iam-bene
+        key: client_secret
+        optional: true
     REGISTRY_BENE_PORTAL_API_S3_ACCESS_KEY:
       secretKeyRef:
         name: '{{ tpl .Values.global.s3Secret $ }}'
@@ -1371,6 +1382,8 @@ agentPortalApi:
 
     # IAM — the `agent` realm client this API validates tokens against.
     REGISTRY_AGENT_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.agentKeycloakClientId $ }}'
+    # Must match IAM login_providers.client_id for the agent audience.
+    REGISTRY_AGENT_PORTAL_API_AUTH_OIDC_CLIENT_ID: openg2p-iam-agent
     REGISTRY_AGENT_PORTAL_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_AGENT_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     REGISTRY_AGENT_PORTAL_API_S3_BUCKET_NAME: '{{ tpl .Values.global.documentsBucketName $ }}'
@@ -1405,6 +1418,11 @@ agentPortalApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
+    REGISTRY_AGENT_PORTAL_API_AUTH_OIDC_CLIENT_SECRET:
+      secretKeyRef:
+        name: openg2p-iam-agent
+        key: client_secret
+        optional: true
     REGISTRY_AGENT_PORTAL_API_S3_ACCESS_KEY:
       secretKeyRef:
         name: '{{ tpl .Values.global.s3Secret $ }}'
@@ -1600,7 +1618,8 @@ staffApi:
     REGISTRY_STAFF_PORTAL_API_AUTH_VERIFY_SSL: '{{ .Values.global.authVerifySsl }}'
     REGISTRY_STAFF_PORTAL_API_CSRF_ENABLED: '{{ .Values.global.csrfEnabled }}'
     REGISTRY_STAFF_PORTAL_API_KEYCLOAK_CLIENT_ID: '{{ tpl .Values.global.authClientId $ }}'
-    REGISTRY_STAFF_PORTAL_API_AUTH_OIDC_CLIENT_ID: staff-portal
+    # Must match IAM login_providers.client_id for the staff audience.
+    REGISTRY_STAFF_PORTAL_API_AUTH_OIDC_CLIENT_ID: openg2p-iam-staff
     REGISTRY_STAFF_PORTAL_API_S3_ENDPOINT: '{{ tpl .Values.global.s3ServiceName $ }}:{{ .Values.global.s3Port }}'
     REGISTRY_STAFF_PORTAL_API_S3_SECURE: '{{ .Values.global.s3Secure }}'
     # Record images (incl. db-seed uploads) live in documentsBucketName; this must
@@ -1652,11 +1671,11 @@ staffApi:
       secretKeyRef:
         name: '{{ tpl .Values.global.authClientSecret $ }}'
         key: '{{ tpl .Values.global.authClientSecretKey $ }}'
-    # staff-portal client secret (Keycloak-init Secret name = client id).
+    # IAM staff login client secret (Keycloak-init Secret name = client id).
     # Used by iam-core refresh when the provider API omits client_secret.
     REGISTRY_STAFF_PORTAL_API_AUTH_OIDC_CLIENT_SECRET:
       secretKeyRef:
-        name: staff-portal
+        name: openg2p-iam-staff
         key: client_secret
         optional: true
     REGISTRY_STAFF_PORTAL_API_S3_ACCESS_KEY:
@@ -1849,7 +1868,8 @@ staffUi:
     COOKIE_DOMAIN: '.{{ tpl .Values.global.baseDomain $ }}'
     IAM_URL: '{{ tpl .Values.iamPublicUrl $ }}'
     KEYCLOAK_LOGOUT_URL: '{{ tpl .Values.global.keycloakIssuerUrl $ }}/protocol/openid-connect/logout'
-    LOGIN_PROVIDER_ID: '1'
+    # IAM login_providers.client_id for the staff audience.
+    LOGIN_PROVIDER_ID: 'openg2p-iam-staff'
     MASTERDATA_BACKEND_API_URL: '{{ .Values.global.masterDataApiUrl }}'
     PARTNER_ADMIN_BACKEND_API_URL: '{{ tpl .Values.global.partnerManagementAdminApiUrl $ }}'
     NODE_ENV: production
@@ -2005,9 +2025,9 @@ agentPortalUi:
     # iam-agent-portal-api: the OIDC confidential client for the agent realm.
     # NOT the staff IAM host -- that one serves the staff realm's provider.
     IAM_URL: '{{ tpl .Values.global.agentIamPublicUrl $ }}'
-    # Row id of the agent realm in IAM's login_providers (staff is 1). Must
-    # match iamAgentPortalApi.loginProviders[0].id in the IAM chart.
-    LOGIN_PROVIDER_ID: '10'
+    # IAM login_providers.client_id for the agent audience. The auth API
+    # accepts either this client id or the numeric row id.
+    LOGIN_PROVIDER_ID: 'openg2p-iam-agent'
     # Roles -> permissions resolution lives ONLY on iam-staff-portal-api, so the
     # UI asks the STAFF IAM for permissions even though login goes through the
     # agent IAM. Same split the Agent Portal API uses (auth_provider_api_url).
@@ -2545,9 +2565,8 @@ keycloak-init:
     # staff users below.
     agent:
       clients:
-        # Same client id as the staff realm client. Keycloak ids are unique per
-        # realm, so staff and agent can both be <release>-registry.
-        - clientId: '{{ .Release.Name }}-registry'
+        # Per-release agent client. IAM application mnemonic equals this id.
+        - clientId: '{{ .Release.Name }}-registry-agent'
           name: Registry Agent Portal
           redirectUris:
             - 'https://{{ tpl .Values.global.agentPortalHostname $ }}/*'
@@ -2569,7 +2588,7 @@ keycloak-init:
           password: '{{ .Values.global.agentUserPassword }}'
           enabled: true
           clientRoleMappings:
-            '{{ .Release.Name }}-registry':
+            '{{ .Release.Name }}-registry-agent':
               - "Credential Issuer"
               - "Credential Verifier"
     staff:
@@ -2578,7 +2597,7 @@ keycloak-init:
         # templated so two registry installs in the same namespace each get
         # their own OIDC client (and their own client_secret Secret named
         # after the clientId — see global.authClientSecret above).
-        - clientId: '{{ .Release.Name }}-registry'
+        - clientId: '{{ .Release.Name }}-registry-staff'
           name: Registry Staff Portal
           # Host-scoped redirect URIs — restricted to the Staff Portal UI's
           # public hostname. Covers all paths under it (root, OIDC callback,
@@ -2608,17 +2627,24 @@ keycloak-init:
             # Key must equal the per-release clientId above. keycloak-init
             # renders this whole block through `tpl`, so the Go-template
             # expression in the YAML key is resolved at install time.
-            '{{ .Release.Name }}-registry':
+            '{{ .Release.Name }}-registry-staff':
               - "Operations Administrator"
               - "Technical Administrator"
         # Created by the IAM chart (deployed first). Only attach registry roles.
         - username: iam.admin
           clientRoleMappings:
-            '{{ .Release.Name }}-registry':
+            '{{ .Release.Name }}-registry-staff':
               - "Operations Administrator"
               - "Technical Administrator"
         # The demo staff users (alex.carter, nina.patel, ...) are sample data:
         # db-seed creates them with Load Sample Data (dbSeed.sampleStaffUsers).
+    beneficiary:
+      clients:
+        # Per-release beneficiary client. IAM application mnemonic equals this id.
+        - clientId: '{{ .Release.Name }}-registry-bene'
+          name: Registry Beneficiary Portal
+          redirectUris:
+            - 'https://{{ tpl .Values.global.beneApiHostname $ }}/*'
 
 idgenerator:
   enabled: true
@@ -2669,7 +2695,7 @@ idgenerator:
 # AWE — Approval Workflow Engine (openg2p-awe subchart).
 #
 # Installed as part of the Registry platform. The subchart ships sensible
-# defaults for the backend, UI, Keycloak clients (awe-admin-portal,
+# defaults for the backend, UI, Keycloak clients (awe-staff,
 # awe-admin-resolver) and Istio routing — we only override what must differ
 # when AWE runs UNDER the registry release rather than standalone:
 #
@@ -2686,7 +2712,7 @@ idgenerator:
 # AWE's DB/secret names are namespaced via the `awe*` globals above. Its
 # Keycloak admin client IDs are release-scoped via the `aweAdmin*` globals
 # above AND the keycloak-init realm override below — the openg2p-awe subchart
-# hardcodes `awe-admin-portal` / `awe-admin-resolver` literals in its realm
+# hardcodes `awe-staff` / `awe-admin-resolver` literals in its realm
 # block (not the globals), so we re-declare the realm clients/users here with
 # `{{ .Release.Name }}-` prefixes. keycloak-init runs `tpl` over this block,
 # so the template expressions resolve at install time. This makes the created

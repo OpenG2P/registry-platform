@@ -105,12 +105,11 @@ spec:
           args:
             - |
               set -eu
-              echo "Building staff registration payload for ${APP_MNEMONIC} -> ${APP_URL} (api ${STAFF_API_URL}, agent mnemonic ${AGENT_APP_MNEMONIC})"
+              echo "Building staff registration payload for ${APP_MNEMONIC} -> ${APP_URL} (api ${STAFF_API_URL})"
               sed -e "s|__APPLICATION_MNEMONIC__|${APP_MNEMONIC}|g" \
                   -e "s|__APPLICATION_URL__|${APP_URL}|g" \
                   -e "s|__APPLICATION_TYPE__|${APPLICATION_TYPE}|g" \
                   -e "s|__API_URL__|${STAFF_API_URL}|g" \
-                  -e "s|__AGENT_APPLICATION_MNEMONIC__|${AGENT_APP_MNEMONIC}|g" \
                   -e "s|__APPLICATION_DESCRIPTION__|${APP_DESCRIPTION}|g" \
                   /payload/staff-payload.json > /tmp/body.json
 

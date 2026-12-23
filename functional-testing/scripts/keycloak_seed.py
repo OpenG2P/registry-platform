@@ -21,7 +21,7 @@ FUNC_ROLES = [
     ).split(",")
     if role.strip()
 ]
-AWE_ADMIN_CLIENT = os.environ.get("FUNC_AWE_ADMIN_CLIENT_ID", "awe-admin-portal")
+AWE_ADMIN_CLIENT = os.environ.get("FUNC_AWE_ADMIN_CLIENT_ID", "awe-staff")
 AWE_ADMIN_ROLE = os.environ.get("FUNC_AWE_ADMIN_ROLE", "AWE_ADMIN")
 AWE_STAGE1_USERNAME = os.environ.get("FUNC_AWE_STAGE1_USERNAME", "alex.carter")
 AWE_STAGE1_PASSWORD = os.environ.get("FUNC_AWE_STAGE1_PASSWORD", "alex.carter-pass")
