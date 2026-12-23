@@ -38,7 +38,7 @@
       ]
     },
     {
-      "clientId": "awe-admin-portal",
+      "clientId": "awe-staff",
       "name": "AWE Admin Portal",
       "enabled": true,
       "publicClient": false,
@@ -82,7 +82,7 @@
         { "name": "Verifier", "composite": false },
         { "name": "Approver", "composite": false }
       ],
-      "awe-admin-portal": [
+      "awe-staff": [
         { "name": "AWE_ADMIN", "composite": false }
       ],
       "partner-management": [
@@ -110,7 +110,7 @@
           "Operations Administrator",
           "Technical Administrator"
         ],
-        "awe-admin-portal": ["AWE_ADMIN"]
+        "awe-staff": ["AWE_ADMIN"]
       }
     },
     {
@@ -129,7 +129,7 @@
           "Operations Administrator",
           "Technical Administrator"
         ],
-        "awe-admin-portal": ["AWE_ADMIN"]
+        "awe-staff": ["AWE_ADMIN"]
       }
     }
   ]
