@@ -20,6 +20,7 @@ from openg2p_registry_core.schemas.change_request import (
     ChangeRequestRequestPayload,
 )
 from openg2p_registry_core.helpers.notification import NotificationHelper, NotificationWorkflow
+from openg2p_registry_core.services import G2PDocumentService, partner_document_owner
 from openg2p_registry_core.services.g2p_change_request_worker_service import (
     G2PChangeRequestWorkerService,
 )
@@ -96,6 +97,13 @@ async def _build_change_request_payload_async(
     row = deepcopy(section_data[0])
     row["edit_action"] = ChangeActionEnum.UPDATE.value
     row["internal_record_id"] = classified.internal_record_id
+    change_payload = ChangePayload.model_validate(row)
+    if change_payload.documents:
+        await (G2PDocumentService.get_component() or G2PDocumentService()).validate_documents_owned(
+            session,
+            [document.document_id for document in change_payload.documents],
+            created_by=partner_document_owner(classified.partner_id),
+        )
 
     return ChangeRequestRequestPayload(
         register_id=classified.register_id,
@@ -103,7 +111,7 @@ async def _build_change_request_payload_async(
         section_id=classified.section_id,
         section_register_id=section.section_register_id,
         internal_record_id=classified.internal_record_id,
-        change_payload=[ChangePayload.model_validate(row)],
+        change_payload=[change_payload],
     )
 
 
