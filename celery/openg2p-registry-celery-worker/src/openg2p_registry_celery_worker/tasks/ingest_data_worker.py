@@ -18,7 +18,12 @@ from openg2p_registry_core.models import (
     ProcessStatusEnum,
 )
 from openg2p_registry_core.helpers.notification import NotificationHelper, NotificationWorkflow
-from openg2p_registry_core.services import G2PIntakeFormDataService
+from openg2p_registry_core.schemas import DocumentAttachment
+from openg2p_registry_core.services import (
+    G2PDocumentService,
+    G2PIntakeFormDataService,
+    partner_document_owner,
+)
 
 from ..app import celery_app
 from ..config import Settings
@@ -278,6 +283,13 @@ async def _save_sections_async(
         incoming_records = transformed_data.get(section.section_mnemonic)
         if incoming_records is None:
             continue
+        incoming_records, section_documents = _split_section_documents(incoming_records)
+        if section_documents:
+            await (G2PDocumentService.get_component() or G2PDocumentService()).validate_documents_owned(
+                session,
+                [document.document_id for document in section_documents],
+                created_by=partner_document_owner(incoming_classified_data.partner_id),
+            )
 
         merged_records = _merge_section_records(
             section=section,
@@ -300,7 +312,31 @@ async def _save_sections_async(
             register_id=incoming_classified_data.register_id,
             created_by=_INGESTION_CREATED_BY,
             session=session,
+            documents=section_documents,
         )
+
+
+def _split_section_documents(
+    records: list[dict],
+) -> tuple[list[dict], list[DocumentAttachment] | None]:
+    """Take each row's ``documents`` list out of the section rows.
+
+    Documents attach to the section, so the rows' lists are merged, first label
+    per ``document_id`` kept. None when no row has the key: the section's
+    documents are then left as they are.
+    """
+    rows: list[dict] = []
+    documents_by_id: dict[str, DocumentAttachment] = {}
+    has_documents = False
+    for record in records:
+        row = dict(record or {})
+        if "documents" in row:
+            has_documents = True
+            for document in row.pop("documents") or []:
+                attachment = DocumentAttachment.model_validate(document)
+                documents_by_id.setdefault(attachment.document_id, attachment)
+        rows.append(row)
+    return rows, (list(documents_by_id.values()) if has_documents else None)
 
 
 async def _mark_ingestion_failure_async(ingest_id: str, error_message: str, session_maker) -> None:
