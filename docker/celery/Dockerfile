@@ -15,7 +15,7 @@
 # Build context = repo root (so core/ and celery/ are reachable).
 FROM python:3.12.11-alpine3.22
 
-ARG FASTAPI_COMMON_REF=1.3.0
+ARG FASTAPI_COMMON_REF=1.4.0
 ARG IAM_CORE_REF=1.5.0
 ARG NOTIFICATION_REPO=openg2p/notifications
 ARG NOTIFICATION_REF=1.0.0
