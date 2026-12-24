@@ -66,6 +66,10 @@ class Settings(ExtSettings):
     signature_validation_enabled: bool = True
     consent_enforcement_enabled: bool = True
 
+    # /partner/documents: largest file, and most files or ids in one message.
+    partner_document_max_bytes: int = 10 * 1024 * 1024
+    partner_documents_max_per_message: int = 10
+
     # Crypto backend selector (openg2p-fastapi-common CryptoFactory):
     #   "partner-mgmt" -> verify partner keys fetched from Partner Management
     #                     (GET {partner_mgmt_api_url}/keys/{reference_id}).

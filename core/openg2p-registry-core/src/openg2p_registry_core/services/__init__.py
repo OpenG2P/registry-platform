@@ -1,4 +1,4 @@
-from .g2p_document_service import G2PDocumentService
+from .g2p_document_service import G2PDocumentService, partner_document_owner
 from .g2p_register_service import G2PRegisterService
 from .g2p_register_change_request_service import G2PRegisterChangeRequestService
 from .g2p_register_history_service import G2PRegisterHistoryService
