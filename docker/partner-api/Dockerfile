@@ -12,7 +12,7 @@
 FROM python:3.12.11-alpine3.22
 
 ARG FASTAPI_COMMON_REF=1.3.0
-ARG IAM_CORE_REF=1.4.4
+ARG IAM_CORE_REF=1.5.0
 ARG NOTIFICATION_REF=1.0.0
 
 RUN apk add --no-cache --virtual .build-deps gcc libc-dev linux-headers make \
