@@ -57,6 +57,7 @@ class G2PRegistryErrorCodes(enum.Enum):
 
     # Document Errors
     DOCUMENT_NOT_FOUND = ("DOCUMENT_NOT_FOUND", "DOC-ERR-001")
+    DOCUMENT_IN_USE = ("DOCUMENT_IN_USE", "DOC-ERR-002")
 
     # File / document validation errors
     INVALID_FILE_NAME = ("INVALID_FILE_NAME", "DOC-VAL-001")
