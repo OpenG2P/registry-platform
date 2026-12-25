@@ -191,9 +191,9 @@ export default function Home() {
 
     const viewAction = getViewAction(activeStatsCard, selectedMessageType);
     const taskSearchAnyOf = [
-        VERIFICATION_CHANGE_REQUEST_ACTIONS.create,
-        VERIFICATION_INTAKE_FORM_ACTIONS.create,
-    ];
+    VERIFICATION_CHANGE_REQUEST_ACTIONS.view,
+    VERIFICATION_INTAKE_FORM_ACTIONS.create,
+];
 
     const statsEndpointFor = (type: ActiveStatsCard) => {
         const endpointByType: Record<ActiveStatsCard, string> = {
