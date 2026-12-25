@@ -6,7 +6,7 @@ export default function TasksLayout({ children }: { children: React.ReactNode })
     return (
         <RequireAction
             anyOf={[
-                VERIFICATION_CHANGE_REQUEST_ACTIONS.create,
+                VERIFICATION_CHANGE_REQUEST_ACTIONS.view,
                 VERIFICATION_INTAKE_FORM_ACTIONS.create,
             ]}
         >

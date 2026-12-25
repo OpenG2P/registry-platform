@@ -42,8 +42,8 @@ function Field({
         <div className="min-w-0">
             <div className="text-[16px] leading-tight text-neutral-first/50">{label}</div>
             <div
-                className={`mt-1 text-[15px] font-medium leading-snug ${
-                    multiline ? 'break-words whitespace-pre-wrap' : 'truncate'
+               className={`mt-1 text-[15px] font-medium leading-snug ${
+               multiline ? 'break-words whitespace-pre-wrap' : 'truncate'
                 } ${valueClassName}`}
                 title={value}
             >
@@ -63,11 +63,9 @@ export default function ApprovalCard({
     const t = useTranslations();
     const { user } = useAuth();
     const { can } = useRbac();
-    const canAct = can(
-        intakeForm
-            ? VERIFICATION_INTAKE_FORM_ACTIONS.create
-            : VERIFICATION_CHANGE_REQUEST_ACTIONS.create,
-    );
+    const canAct = intakeForm
+        ? can(VERIFICATION_INTAKE_FORM_ACTIONS.create)
+        : can(VERIFICATION_CHANGE_REQUEST_ACTIONS.view);
     const [comment, setComment] = useState('');
     const [submittingAction, setSubmittingAction] = useState<'approve' | 'reject' | null>(null);
 
