@@ -541,13 +541,20 @@ class G2PDciService(BaseService):
         deep_search_result_data: DeepSearchResultData
     ) -> Dict[str, Any]:
         if isinstance(deep_search_result_data, dict):
-            return deep_search_result_data
-        if hasattr(deep_search_result_data, "model_dump"):
-            data_dict = deep_search_result_data.model_dump(exclude_unset=False, by_alias=False)
-        else:
-            data_dict = deep_search_result_data.dict(exclude_unset=False, by_alias=False)
+            return _json_ready(deep_search_result_data)
 
-        return data_dict
+        if hasattr(deep_search_result_data, "model_dump"):
+            data_dict = deep_search_result_data.model_dump(
+                exclude_unset=False,
+                by_alias=False
+            )
+        else:
+            data_dict = deep_search_result_data.dict(
+                exclude_unset=False,
+                by_alias=False
+            )
+
+        return _json_ready(data_dict)
 
     def _get_registry_search_parameters(
         self,
