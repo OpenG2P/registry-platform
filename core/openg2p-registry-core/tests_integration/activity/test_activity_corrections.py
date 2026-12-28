@@ -9,7 +9,7 @@ import pytest
 from openg2p_fastapi_common.schemas import G2PPaginationRequest
 from sqlalchemy import text
 
-from openg2p_registry_core.errors import G2PRegistryErrorCodes
+from openg2p_registry_core.errors import G2PRegistryErrorCodes, G2PRegistryException
 from openg2p_registry_core.helpers.ethiopian_calendar import format_ethiopian_date
 from openg2p_registry_core.schemas.activity import LockPeriodPayload, SearchActivitiesPayload, WorkListPayload
 from openg2p_registry_core.controller_services import G2PActivityControllerService
@@ -97,6 +97,61 @@ async def test_rejecting_a_correction_rechecks_the_rules(service, activity_types
     still = await service.get(REG, maize.activity_id)
     assert (still.status, still.verification_status) == ("ACTIVE", "SUBMITTED")
     assert (await service.get(REG, teff.activity_id)).status == "SUPERSEDED"
+
+
+async def test_a_register_rule_reads_records_and_knows_what_a_correction_replaces(service, activity_types):
+    """validate_in_session: the session, a new activity against a correction, and the original coming back."""
+    calls, refuse = [], []
+
+    async def check(self, session, activity_type, payload, context_activities, occurred_at, replaces=None,
+                    restoring=False):
+        assert (await session.execute(text("SELECT 1"))).scalar() == 1
+        if activity_type != "SOWN":
+            return []
+        calls.append((payload["area_ha"], replaces.activity_id if replaces is not None else None, restoring))
+        assert replaces is None or replaces.activity_id not in {a.activity_id for a in context_activities}
+        if payload["area_ha"] in refuse:
+            raise G2PRegistryException(code=G2PRegistryErrorCodes.ACTIVITY_RULE_FAILED.value[1], message="refused")
+        return ["checked"]
+
+    with patch.object(G2PActivityDomainServiceFieldWork, "validate_in_session", check):
+        await service.append(planned(), "da1", "STAFF_PORTAL")
+        original, _ = await service.append(sown(area=1.5), "da1", "STAFF_PORTAL")
+        assert "checked" in original.rule_warnings
+        fix = await service.supersede(REG, original.activity_id, "re-measured", "sup1", "STAFF_PORTAL",
+                                      payload={**original.payload, "area_ha": 1.2})
+        # The original must pass again before a rejection brings it back.
+        refuse.append(1.5)
+        code, message = await _message(service.verify(REG, fix.activity_id, "sup2", "no", approve=False))
+        assert code == "ACT-ERR-022" and "Rejecting this correction would bring back" in message
+        assert (await service.get(REG, fix.activity_id)).status == "ACTIVE"
+        refuse.clear()
+        await service.verify(REG, fix.activity_id, "sup2", "no", approve=False)
+        assert (await service.get(REG, original.activity_id)).status == "ACTIVE"
+    assert calls == [
+        (1.5, None, False), (1.2, original.activity_id, False), (1.5, fix.activity_id, True),
+        (1.5, fix.activity_id, True),
+    ]
+
+
+async def test_a_register_rule_checks_activities_without_a_context_too(service, activity_types, database):
+    calls = []
+
+    async def check(self, session, activity_type, payload, context_activities, occurred_at, replaces=None,
+                    restoring=False):
+        calls.append((payload["area_ha"], context_activities, restoring))
+        return []
+
+    await _sql(database, "UPDATE g2p_activity_types SET requires_context = false WHERE activity_type = 'SOWN'")
+    with patch.object(G2PActivityDomainServiceFieldWork, "validate_in_session", check), \
+            patch.object(G2PActivityDomainServiceFieldWork, "build_context", lambda *args, **kwargs: None):
+        original, _ = await service.append(sown(area=1.5), "da1", "STAFF_PORTAL")
+        assert original.context_id is None
+        fix = await service.supersede(REG, original.activity_id, "re-measured", "sup1", "STAFF_PORTAL",
+                                      payload={**original.payload, "area_ha": 1.2})
+        await service.verify(REG, fix.activity_id, "sup2", "no", approve=False)
+    assert (await service.get(REG, original.activity_id)).status == "ACTIVE"
+    assert calls == [(1.5, [], False), (1.2, [], False), (1.5, [], True)]
 
 
 async def test_verifying_and_rejecting_respect_period_locks(service, activity_types):

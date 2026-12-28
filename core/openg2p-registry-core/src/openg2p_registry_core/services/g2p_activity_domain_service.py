@@ -204,6 +204,22 @@ class G2PActivityDomainService(BaseService):
             )
         return [outcome.message for outcome in outcomes]
 
+    async def validate_in_session(self, session, activity_type: str, payload: dict[str, Any],
+                                  context_activities: list, occurred_at: datetime, replaces=None,
+                                  restoring: bool = False) -> list[str]:
+        """Rules that read the database, or that treat a correction differently. Return warnings; raise to block.
+
+        Runs after ``validate``, in the transaction that records the activity,
+        so it may read the registry's records through ``session`` (e.g. a
+        record's registered owner); it must not write. ``replaces`` is the
+        activity this one takes the place of: None for a new activity, the one
+        being corrected for a correction. It is not among
+        ``context_activities``. When a correction is rejected, the original is
+        checked before it comes back: ``restoring`` is true and ``replaces`` is
+        that correction. Warnings are not kept then.
+        """
+        return []
+
     def search_text_values(self, activity_type: str, payload: dict[str, Any]) -> list[str]:
         """Payload values to include in the activity's search_text (default: the configured search_fields)."""
         return [str(payload[field]) for field in self.activity_config.search_fields if payload.get(field)]

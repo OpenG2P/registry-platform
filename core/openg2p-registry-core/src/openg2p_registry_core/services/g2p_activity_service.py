@@ -259,6 +259,9 @@ class G2PActivityService(BaseService):
                 context_type=context.context_type,
             )
         warnings += call_validate(domain, type_row.activity_type, payload, context_activities, occurred_at) or []
+        warnings += await domain.validate_in_session(
+            session, type_row.activity_type, payload, context_activities, occurred_at, replaces=superseding
+        ) or []
         geo_dimensions = await self.geo.resolve(session, register, type_row, activity, payload, context, versions)
 
         model = register.activity_model
@@ -460,31 +463,37 @@ class G2PActivityService(BaseService):
         original.status_changed_at = now
 
     async def _check_restorable(self, session, register, original, correction) -> None:
-        """The original comes back only if the context's rules still allow it (e.g. no duplicate since)."""
-        if not original.context_id or original.verification_status == ActivityVerificationStatusEnum.REJECTED.value:
+        """The original comes back only if the rules still allow it (e.g. no duplicate since)."""
+        if original.verification_status == ActivityVerificationStatusEnum.REJECTED.value:
             return  # a rejected original is not current: it blocks nothing and nothing blocks it
         try:
-            type_row = await self.registry.get_activity_type(
-                session, register.register_id, original.activity_type, include_inactive=True
-            )
-            context = await self._get_context(session, register, original.context_id)
-            others = [
-                a for a in await self.projections.current_activities(session, register, original.context_id)
-                if a.activity_id != correction.activity_id
-            ]
-            rejected = []
-            if not type_row.is_repeatable:
-                rejected = [
-                    a for a in await self.projections.rejected_activities(
-                        session, register, original.context_id, type_row.activity_type
-                    )
+            others = []
+            if original.context_id:
+                type_row = await self.registry.get_activity_type(
+                    session, register.register_id, original.activity_type, include_inactive=True
+                )
+                context = await self._get_context(session, register, original.context_id)
+                others = [
+                    a for a in await self.projections.current_activities(session, register, original.context_id)
                     if a.activity_id != correction.activity_id
                 ]
-            self.rules.check_context_rules(
-                type_row, original.payload or {}, others, original.occurred_at,
-                rejected_activities=rejected,
-                type_names=await self.registry.activity_type_names(session, register.register_id),
-                context_type=context.context_type,
+                rejected = []
+                if not type_row.is_repeatable:
+                    rejected = [
+                        a for a in await self.projections.rejected_activities(
+                            session, register, original.context_id, type_row.activity_type
+                        )
+                        if a.activity_id != correction.activity_id
+                    ]
+                self.rules.check_context_rules(
+                    type_row, original.payload or {}, others, original.occurred_at,
+                    rejected_activities=rejected,
+                    type_names=await self.registry.activity_type_names(session, register.register_id),
+                    context_type=context.context_type,
+                )
+            await register.domain_service.validate_in_session(
+                session, original.activity_type, original.payload or {}, others, original.occurred_at,
+                replaces=correction, restoring=True,
             )
         except G2PRegistryException as error:
             raise G2PRegistryException(
