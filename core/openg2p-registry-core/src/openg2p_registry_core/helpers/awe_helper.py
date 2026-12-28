@@ -139,9 +139,19 @@ class AweHelper(BaseService):
         )
 
     @staticmethod
-    def _policy_key_param(policy_key: Union[str, Sequence[str]]) -> Union[str, list[str]]:
-        """One key as is; several as a list, which httpx sends as a repeated parameter."""
-        return policy_key if isinstance(policy_key, str) else list(policy_key)
+    def _normalize_policy_keys(
+        policy_key: Union[str, Sequence[str], None],
+    ) -> Optional[List[str]]:
+        """``None`` means no policy filter. AWE 1.2.2 accepts one ``policy_key``."""
+        if policy_key is None:
+            return None
+        if isinstance(policy_key, str):
+            return [policy_key] if policy_key else []
+        return [key for key in dict.fromkeys(policy_key) if key]
+
+    @staticmethod
+    def _empty_task_page(page: int, page_size: int) -> Dict[str, Any]:
+        return {"items": [], "total": 0, "page": page, "page_size": page_size, "pages": 1}
 
     @staticmethod
     def _raise_for_awe_error(response: httpx.Response) -> None:
@@ -244,12 +254,25 @@ class AweHelper(BaseService):
         """Return task counts for the caller grouped by artifact type.
 
         ``policy_key`` (one key or several) counts only tasks of those policies.
+        AWE 1.2.2 accepts one key, so several keys are counted separately and summed.
         """
+        keys = self._normalize_policy_keys(policy_key)
+        if keys is not None and len(keys) != 1:
+            merged = {"total": 0, "change_request_count": 0, "intake_form_count": 0}
+            for key in keys:
+                part = await self.my_task_stats(token, status=status, policy_key=key)
+                for field, value in part.items():
+                    if isinstance(value, (int, float)):
+                        merged[field] = merged.get(field, 0) + value
+                    elif field not in merged:
+                        merged[field] = value
+            return merged
+
         params: Dict[str, Any] = {}
         if status is not None:
             params["status"] = status
-        if policy_key is not None:
-            params["policy_key"] = self._policy_key_param(policy_key)
+        if keys:
+            params["policy_key"] = keys[0]
 
         response = await self._request(
             "GET", "/v1/awe/tasks/stats", token=token, params=params
@@ -691,6 +714,21 @@ class AweHelper(BaseService):
         page: int = 1,
         page_size: int = 25,
     ) -> Dict[str, Any]:
+        keys = self._normalize_policy_keys(policy_key)
+        if keys is not None and len(keys) != 1:
+            return await self._list_tasks_for_policy_keys(
+                token,
+                keys=keys,
+                assignee=assignee,
+                request_id=request_id,
+                task_id=task_id,
+                status=status,
+                artifact_type=artifact_type,
+                search_text=search_text,
+                page=page,
+                page_size=page_size,
+            )
+
         params: Dict[str, Any] = {
             "assignee": assignee,
             "page": page,
@@ -704,8 +742,8 @@ class AweHelper(BaseService):
             params["status"] = status
         if artifact_type is not None:
             params["artifact_type"] = artifact_type
-        if policy_key is not None:
-            params["policy_key"] = self._policy_key_param(policy_key)
+        if keys:
+            params["policy_key"] = keys[0]
         if search_text is not None:
             params["search_text"] = search_text
 
@@ -727,3 +765,65 @@ class AweHelper(BaseService):
             result.get("total"),
         )
         return result
+
+    async def _list_tasks_for_policy_keys(
+        self,
+        token: str,
+        *,
+        keys: List[str],
+        assignee: str,
+        request_id: Optional[str],
+        task_id: Optional[str],
+        status: Optional[str],
+        artifact_type: Optional[str],
+        search_text: Optional[str],
+        page: int,
+        page_size: int,
+    ) -> Dict[str, Any]:
+        """Fetch every matching task for each key, then page the merged list.
+
+        AWE paginates per policy, so the registry has to merge before it can
+        honour the caller's page.
+        """
+        if not keys:
+            return self._empty_task_page(page, page_size)
+
+        items: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for key in keys:
+            page_no = 1
+            while True:
+                chunk = await self._list_tasks(
+                    token,
+                    assignee=assignee,
+                    request_id=request_id,
+                    task_id=task_id,
+                    status=status,
+                    artifact_type=artifact_type,
+                    policy_key=key,
+                    search_text=search_text,
+                    page=page_no,
+                    page_size=100,
+                )
+                for item in chunk.get("items") or []:
+                    item_id = str(item.get("id") or "")
+                    if item_id and item_id in seen:
+                        continue
+                    if item_id:
+                        seen.add(item_id)
+                    items.append(item)
+                pages = int(chunk.get("pages") or 1)
+                if page_no >= pages:
+                    break
+                page_no += 1
+
+        items.sort(key=lambda task: str(task.get("created_at") or ""), reverse=True)
+        total = len(items)
+        start = max(page - 1, 0) * page_size
+        return {
+            "items": items[start:start + page_size],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "pages": math.ceil(total / page_size) if total and page_size else 1,
+        }
