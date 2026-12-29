@@ -12,6 +12,7 @@ from openg2p_registry_extensions.app import Initializer as ExtensionsInitializer
 
 from .ingestion import G2PActivityPartnerController, G2PIngestController, RequestResponseHelper
 from .data_scopes import G2PDataScopePartnerController
+from .documents import G2PDocumentPartnerController
 # Search imports (standard specific impl)
 from .search import (
     G2PDciController,
@@ -33,6 +34,7 @@ class Initializer(BaseInitializer):
         G2PActivityPartnerController().post_init()
         # Data scope catalogue (what consent scope IDs mean)
         G2PDataScopePartnerController().post_init()
+        G2PDocumentPartnerController().post_init()
 
         # DCI
         G2PDciController().post_init()
