@@ -6,7 +6,7 @@ from typing import Iterable, List, Optional
 from fastapi import UploadFile
 from openg2p_fastapi_common.context import get_async_session_maker
 from openg2p_fastapi_common.service import BaseService
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Text, cast, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import G2PRegistryErrorCodes, G2PRegistryException
@@ -18,6 +18,7 @@ from ..config import Settings
 from ..models import (
     G2PIntakeFormSubmissionDocument,
     G2PRegisterChangeRequestDocument,
+    G2PRegisterChangeRequestPayload,
     G2PRegisterDocumentHistory,
     G2PRegisterSectionDocument,
     G2PRegistryDocument,
@@ -34,6 +35,12 @@ from ..schemas import (
 
 _logger = logging.getLogger("g2p-document-service")
 _config = Settings.get_config(strict=False)
+
+
+def partner_document_owner(partner_id: str) -> str:
+    """``created_by`` of a document a partner uploaded; ``partner_id`` is the
+    Partner Management id that ingest records for the same partner."""
+    return f"partner:{partner_id}"
 
 
 class G2PDocumentService(BaseService):
@@ -140,6 +147,85 @@ class G2PDocumentService(BaseService):
             return DeleteDocumentsData(
                 deleted_document_ids=[row.document_id for row in rows]
             )
+
+    async def delete_unreferenced_documents(
+        self, document_ids: List[str], created_by: str
+    ) -> DeleteDocumentsData:
+        """Delete documents ``created_by`` uploaded that nothing refers to yet.
+
+        All or nothing: an id that is unknown, uploaded by someone else, or
+        referenced anywhere (see ``find_referenced_document_ids``) fails the call.
+        """
+        document_ids = list(dict.fromkeys(document_ids))
+        session_maker = get_async_session_maker()
+        async with session_maker() as session:
+            await self.validate_documents_owned(session, document_ids, created_by)
+            rows = (
+                await session.execute(
+                    select(G2PRegistryDocument)
+                    .where(G2PRegistryDocument.document_id.in_(document_ids))
+                    .with_for_update()
+                )
+            ).scalars().all()
+            referenced = await self.find_referenced_document_ids(session, document_ids)
+            if referenced:
+                raise G2PRegistryException(
+                    code=G2PRegistryErrorCodes.DOCUMENT_IN_USE.value[1],
+                    message=f"{G2PRegistryErrorCodes.DOCUMENT_IN_USE.value[0]}: {sorted(referenced)}",
+                )
+            await session.execute(
+                delete(G2PRegistryDocument).where(G2PRegistryDocument.document_id.in_(document_ids))
+            )
+            await session.commit()
+
+        handler = get_document_handler()
+        for row in rows:
+            try:
+                handler.delete(row.document_store_id, row.bucket)
+            except Exception:
+                _logger.warning(
+                    "Stored object %s of deleted document %s was not removed",
+                    row.document_store_id,
+                    row.document_id,
+                    exc_info=True,
+                )
+        return DeleteDocumentsData(deleted_document_ids=document_ids)
+
+    async def find_referenced_document_ids(
+        self, session: AsyncSession, document_ids: Iterable[str]
+    ) -> set[str]:
+        """The ids an intake form, change request (attached or in its payload),
+        live section, document history or record image refers to."""
+        document_ids = list(document_ids)
+        referenced: set[str] = set()
+        for model in (
+            G2PIntakeFormSubmissionDocument,
+            G2PRegisterChangeRequestDocument,
+            G2PRegisterSectionDocument,
+            G2PRegisterDocumentHistory,
+        ):
+            result = await session.execute(
+                select(model.document_id).where(model.document_id.in_(document_ids))
+            )
+            referenced.update(result.scalars().all())
+
+        payload_text = cast(G2PRegisterChangeRequestPayload.change_payload, Text)
+        for document_id in set(document_ids) - referenced:
+            match = await session.execute(
+                select(G2PRegisterChangeRequestPayload.change_request_id)
+                .where(payload_text.contains(document_id, autoescape=True))
+                .limit(1)
+            )
+            if match.first() is not None:
+                referenced.add(document_id)
+
+        for table in G2PRegistryDocument.metadata.tables.values():
+            column = table.c.get("record_image_document_id")
+            if column is None:
+                continue
+            result = await session.execute(select(column).where(column.in_(document_ids)))
+            referenced.update(value for value in result.scalars().all() if value)
+        return referenced
 
     # =========================================================================
     # Per-entity document queries
@@ -431,6 +517,45 @@ class G2PDocumentService(BaseService):
             raise G2PRegistryException(
                 code=G2PRegistryErrorCodes.DOCUMENT_NOT_FOUND.value[1],
                 message=f"{G2PRegistryErrorCodes.DOCUMENT_NOT_FOUND.value[0]}: {missing}",
+            )
+
+    async def validate_documents_owned(
+        self,
+        session: AsyncSession,
+        document_ids: Iterable[str],
+        created_by: str,
+        bucket: DocumentBucket = DocumentBucket.DOCUMENTS,
+    ) -> None:
+        """Raise DOCUMENT_NOT_FOUND unless every id was uploaded by ``created_by``
+        into ``bucket``. Unknown and foreign ids get the same error."""
+        document_ids = list(dict.fromkeys(document_ids or []))
+        if not document_ids:
+            return
+        result = await session.execute(
+            select(G2PRegistryDocument.document_id).where(
+                G2PRegistryDocument.document_id.in_(document_ids),
+                G2PRegistryDocument.created_by == created_by,
+                G2PRegistryDocument.bucket == bucket,
+            )
+        )
+        found = set(result.scalars().all())
+        missing = [d for d in document_ids if d not in found]
+        if missing:
+            raise G2PRegistryException(
+                code=G2PRegistryErrorCodes.DOCUMENT_NOT_FOUND.value[1],
+                message=f"{G2PRegistryErrorCodes.DOCUMENT_NOT_FOUND.value[0]}: {missing}",
+            )
+
+    async def get_owned_documents(
+        self, document_ids: List[str], created_by: str
+    ) -> DocumentsData:
+        """The documents ``created_by`` uploaded; DOCUMENT_NOT_FOUND for any other id."""
+        session_maker = get_async_session_maker()
+        async with session_maker() as session:
+            await self.validate_documents_owned(session, document_ids, created_by)
+            rows = await self._get_document_rows(session, list(dict.fromkeys(document_ids)))
+            return DocumentsData(
+                documents=[self._to_document_data(row, with_url=True) for row in rows]
             )
 
     async def get_template_document(

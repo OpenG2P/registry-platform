@@ -28,8 +28,8 @@ FROM python:3.12.11-alpine3.22
 # image IS the platform. In CI the central pipeline (openg2p-packaging @v1)
 # resolves these refs to commit SHAs before the build and records them as
 # `org.openg2p.pin.<arg>` OCI labels.
-ARG FASTAPI_COMMON_REF=1.3.0
-ARG IAM_CORE_REF=1.4.4
+ARG FASTAPI_COMMON_REF=1.4.0
+ARG IAM_CORE_REF=1.5.0
 ARG NOTIFICATION_REPO=openg2p/notifications
 ARG NOTIFICATION_REF=1.0.0
 

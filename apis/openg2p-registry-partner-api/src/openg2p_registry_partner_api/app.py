@@ -11,6 +11,7 @@ from openg2p_registry_core.app import Initializer as CoreInitializer
 from openg2p_registry_extensions.app import Initializer as ExtensionsInitializer
 
 from .ingestion import G2PIngestController, RequestResponseHelper
+from .documents import G2PDocumentPartnerController
 # Search imports (standard specific impl)
 from .search import (
     G2PDciController,
@@ -29,6 +30,7 @@ class Initializer(BaseInitializer):
         # Ingestion
         RequestResponseHelper()
         G2PIngestController().post_init()
+        G2PDocumentPartnerController().post_init()
 
         # DCI
         G2PDciController().post_init()

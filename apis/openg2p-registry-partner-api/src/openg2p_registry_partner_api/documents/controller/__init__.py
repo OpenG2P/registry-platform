@@ -1,0 +1,1 @@
+from .g2p_document_partner_controller import G2PDocumentPartnerController
