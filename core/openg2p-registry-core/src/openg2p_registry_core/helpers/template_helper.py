@@ -1,6 +1,8 @@
 import json
+import math
 from datetime import timedelta
-from typing import Dict
+from decimal import Decimal
+from typing import Dict, Optional, Union
 
 from jinja2 import ChainableUndefined, Environment, Template, Undefined
 from pyld import jsonld
@@ -10,10 +12,31 @@ from ..models.enum import DocumentBucket
 from .document import get_document_handler
 
 
+def decimal_to_json_number(value: Decimal) -> Optional[Union[int, float]]:
+    """Convert a Decimal to a strict-JSON number (None for non-finite values).
+
+    Preserves exact 64-bit integer precision beyond IEEE-754 float's 53-bit
+    significand where compatible with JSON/orjson, and converts finite
+    fractional or out-of-range values to float. Non-finite values (NaN,
+    Infinity) and float overflows become None so strict JSON serialization
+    never emits invalid NaN/Infinity tokens.
+    """
+    if not value.is_finite():
+        return None
+    if value == value.to_integral_value():
+        int_val = int(value)
+        if -(1 << 63) <= int_val < (1 << 64) and abs(int_val) >= (1 << 53):
+            return int_val
+    num = float(value)
+    return num if math.isfinite(num) else None
+
+
 def _json_default(value):
     """``tojson`` of a missing value is ``null`` (the default would raise)."""
     if isinstance(value, Undefined):
         return None
+    if isinstance(value, Decimal):
+        return decimal_to_json_number(value)
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
